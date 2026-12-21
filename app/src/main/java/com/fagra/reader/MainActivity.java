@@ -185,7 +185,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        webView.loadUrl(START_URL);
+        webView.loadUrl("https://" + APP_HOST + "/assets/www/index.html");
     }
 
     private JSONObject queryUriMeta(ContentResolver cr, Uri uri) {
