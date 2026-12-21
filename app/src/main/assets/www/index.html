@@ -844,6 +844,15 @@
           const url = URL.createObjectURL(typedBlob);
           p.url = url;
           await displayImageUrl(p, url, sessionId, true);
+        } else if (p.kind === 'nativeUri' && p.uri) {
+          const res = await fetch(`/native-file?uri=${encodeURIComponent(p.uri)}`);
+          if (!res.ok) throw new Error('Gagal membaca halaman dari penyimpanan.');
+          const rawBlob = await res.blob();
+          if (sessionId !== state.pdfSessionId || !isIndexInWindow(idx, state.currentPageIdx)) { p.loading = false; return; }
+          const typedBlob = rawBlob.type ? rawBlob : new Blob([rawBlob], { type: p.mime || guessImageMime(p.name) });
+          const url = URL.createObjectURL(typedBlob);
+          p.url = url;
+          await displayImageUrl(p, url, sessionId, true);
         } else if (p.kind === 'pdf' && state.pdfDoc) {
           if (immediate) {
             const { blob, ratio } = await renderPdfPageToBlob(state.pdfDoc, p.pageNum);
@@ -964,18 +973,12 @@
       el.viewport.scrollLeft = 0;
       window.scrollTo(0, 0);
 
-      // Siapkan halaman 1 terlebih dahulu agar langsung tampil & bisa diambil cover thumbnail
-      let coverDataUrl = null;
-      if (state.pages.length) {
-        await mountPage(0, state.pdfSessionId, true);
-        coverDataUrl = captureCoverDataUrl(state.pages[0]?.imgEl);
-      }
-
-      // Cek apakah ada halaman terakhir tersimpan di Library
+      // Cek metadata Library & halaman terakhir LEBIH DULU agar saat lanjut baca tidak perlu render halaman 1
+      let existing = null;
       let resumedPage = 0;
       if (state.currentDocMeta) {
         const key = state.currentDocMeta.key;
-        const existing = await getLibraryItem(key);
+        existing = await getLibraryItem(key);
         const pending = state.pendingResume;
         if (pending && pending.key === key && pending.lastPage > 1 && pending.lastPage <= pages.length) {
           resumedPage = pending.lastPage;
@@ -983,28 +986,48 @@
           resumedPage = existing.lastPage;
         }
         state.pendingResume = null;
+      } else {
+        state.pendingResume = null;
+      }
 
+      // Langsung lompat & render halaman terakhir jika cover sudah tersimpan di Library
+      let coverDataUrl = existing?.coverDataUrl || null;
+      if (resumedPage > 1 && coverDataUrl && state.pages.length) {
+        const targetIdx = resumedPage - 1;
+        state.currentPageIdx = targetIdx;
+        const pTarget = state.pages[targetIdx];
+        if (pTarget && pTarget.slotEl) {
+          el.viewport.scrollTo({ top: Math.max(0, pTarget.slotEl.offsetTop), behavior: 'auto' });
+        }
+        el.pageIndicator.textContent = `${resumedPage}/${pages.length}`;
+        await mountPage(targetIdx, state.pdfSessionId, true);
+        syncPageWindow(targetIdx);
+      } else {
+        if (state.pages.length) {
+          await mountPage(0, state.pdfSessionId, true);
+          if (!coverDataUrl) coverDataUrl = captureCoverDataUrl(state.pages[0]?.imgEl);
+        }
+        if (resumedPage > 1) {
+          jumpToPage(resumedPage, { instant: true });
+        } else {
+          syncPageWindow(0);
+          updatePageIndicator();
+        }
+      }
+
+      if (state.currentDocMeta) {
         await upsertLibraryItem({
-          key,
+          key: state.currentDocMeta.key,
           name: state.currentDocMeta.name,
           kindLabel: state.currentDocMeta.kindLabel,
           totalPages: state.currentDocMeta.totalPages,
           lastPage: resumedPage > 0 ? resumedPage : (existing?.lastPage || 1),
           size: state.currentDocMeta.size,
-          coverDataUrl: coverDataUrl || existing?.coverDataUrl || null,
+          coverDataUrl: coverDataUrl || null,
           fileHandles: state.currentDocMeta.fileHandles || existing?.fileHandles || null,
           nativeRefs: state.currentDocMeta.nativeRefs || existing?.nativeRefs || null,
           updatedAt: Date.now()
         });
-      } else {
-        state.pendingResume = null;
-      }
-
-      if (resumedPage > 1) {
-        jumpToPage(resumedPage, { instant: true });
-      } else {
-        syncPageWindow(0);
-        updatePageIndicator();
       }
       return resumedPage;
     }
@@ -1508,26 +1531,72 @@
     const HAS_FSA_PICKER = typeof window.showOpenFilePicker === 'function';
     const LIB_DB_NAME = 'fagra_reader_library_v1';
 
+    async function openNativeRefsLazy(items) {
+      const normalized = items.map(it => ({
+        uri: it.uri,
+        name: it.name || 'Dokumen',
+        size: Number(it.size) || 0,
+        mime: it.mime || guessImageMime(it.name || '')
+      }));
+      const allImages = normalized.length > 0 && normalized.every(it =>
+        (it.mime && it.mime.startsWith('image/')) || isImageFileName(it.name)
+      );
+      if (allImages) {
+        const sorted = normalized
+          .slice()
+          .sort((a, b) => naturalSortNames(a.name, b.name));
+        const truncated = sorted.length > MAX_PAGES;
+        const picked = sorted.slice(0, MAX_PAGES);
+        cleanupCurrentDocument();
+        const pages = picked.map(it => ({
+          kind: 'nativeUri',
+          uri: it.uri,
+          name: it.name,
+          mime: it.mime,
+          aspectRatio: 0.72,
+          url: null,
+          slotEl: null,
+          imgEl: null,
+          loading: false,
+          rendered: false
+        }));
+        const totalSize = picked.reduce((acc, it) => acc + (it.size || 0), 0);
+        const displayName = picked.length === 1 ? picked[0].name : `${picked[0].name} (+${picked.length - 1})`;
+        const resumedPage = await activateDocument(pages, 0.72, {
+          name: displayName,
+          kindLabel: 'IMG',
+          size: totalSize,
+          nativeRefs: picked
+        });
+        if (resumedPage > 1) {
+          showToast(`Melanjutkan dari halaman ${resumedPage}/${pages.length}.`, 'success');
+        } else if (truncated) {
+          showToast(`Maksimal ${MAX_PAGES} halaman. ${MAX_PAGES} halaman pertama siap dibaca!`, 'warn');
+        } else {
+          showToast(`${pages.length} halaman siap dibaca (instan, hemat RAM).`, 'success');
+        }
+        return;
+      }
+      // PDF / ZIP / RAR: ambil byte stream sekali lalu langsung proses
+      const loadedFiles = [];
+      for (const it of normalized) {
+        const url = `/native-file?uri=${encodeURIComponent(it.uri)}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Gagal mengakses "${it.name}".`);
+        const blob = await res.blob();
+        const f = new File([blob], it.name, { type: blob.type || it.mime });
+        loadedFiles.push(f);
+        if (!it.size) it.size = f.size || 0;
+      }
+      await handleFiles(loadedFiles, null, normalized);
+    }
+
     window.__onNativeFilesPicked = async function(jsonStr) {
       try {
         const items = JSON.parse(jsonStr || '[]');
         if (!Array.isArray(items) || !items.length) return;
-        showToast('Membuka file dari penyimpanan perangkat...', 'info');
-        const loadedFiles = [];
-        const nativeRefs = [];
-        for (const it of items) {
-          const uri = it.uri;
-          const name = it.name || 'Dokumen';
-          const mime = it.mime || guessImageMime(name);
-          const url = `/native-file?uri=${encodeURIComponent(uri)}`;
-          const res = await fetch(url);
-          if (!res.ok) throw new Error(`Gagal membaca "${name}" (izin mungkin dicabut).`);
-          const blob = await res.blob();
-          const f = new File([blob], name, { type: blob.type || mime });
-          loadedFiles.push(f);
-          nativeRefs.push({ uri, name, size: it.size || f.size || 0, mime });
-        }
-        await handleFiles(loadedFiles, null, nativeRefs);
+        showToast('Membuka file...', 'info');
+        await openNativeRefsLazy(items);
       } catch (err) {
         console.error('Native picker error:', err);
         showToast(`Gagal membuka file: ${err.message || 'File tidak dapat diakses.'}`, 'error');
@@ -1535,21 +1604,7 @@
     };
 
     async function openNativeRefs(nativeRefs) {
-      const loadedFiles = [];
-      const validRefs = [];
-      for (const it of nativeRefs) {
-        const uri = it.uri;
-        const name = it.name || 'Dokumen';
-        const mime = it.mime || guessImageMime(name);
-        const url = `/native-file?uri=${encodeURIComponent(uri)}`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`Gagal mengakses "${name}".`);
-        const blob = await res.blob();
-        const f = new File([blob], name, { type: blob.type || mime });
-        loadedFiles.push(f);
-        validRefs.push({ uri, name, size: it.size || f.size || 0, mime });
-      }
-      await handleFiles(loadedFiles, null, validRefs);
+      await openNativeRefsLazy(nativeRefs);
     }
 
     async function openFilePicker() {
