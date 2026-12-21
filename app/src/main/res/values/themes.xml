@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FaGraReader" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#07111f</item>
+        <item name="android:statusBarColor">#07111f</item>
+        <item name="android:navigationBarColor">#07111f</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
