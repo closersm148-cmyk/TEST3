@@ -7,7 +7,7 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.fagra.reader"
+        applicationId "com.fagra.reader.v2"
         minSdk 24
         targetSdk 35
         versionCode 2
