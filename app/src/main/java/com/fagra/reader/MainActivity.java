@@ -8,6 +8,7 @@ import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
@@ -30,6 +31,9 @@ import androidx.webkit.WebViewAssetLoader;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,9 +43,6 @@ import java.util.Map;
 public class MainActivity extends AppCompatActivity {
 
     private static final String APP_HOST = "appassets.androidplatform.net";
-    private static final String PAGES_HOST = "closersm148-cmyk.github.io";
-    private static final String START_URL = "https://" + PAGES_HOST + "/TEST3/";
-
     private WebView webView;
     private WebViewAssetLoader assetLoader;
     private ValueCallback<Uri[]> fallbackFileCallback;
@@ -139,16 +140,10 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri reqUri = request.getUrl();
-                if (reqUri != null && "/native-file".equals(reqUri.getPath())) {
-                    String host = reqUri.getHost();
-                    if (APP_HOST.equals(host) || PAGES_HOST.equals(host)) {
-                        return serveNativeContentUri(reqUri.getQueryParameter("uri"), host);
-                    }
+                if (reqUri != null && APP_HOST.equals(reqUri.getHost()) && "/native-file".equals(reqUri.getPath())) {
+                    return serveNativeContentUri(reqUri.getQueryParameter("uri"), request.getRequestHeaders());
                 }
-                if (reqUri != null && APP_HOST.equals(reqUri.getHost())) {
-                    return assetLoader.shouldInterceptRequest(reqUri);
-                }
-                return super.shouldInterceptRequest(view, request);
+                return assetLoader.shouldInterceptRequest(reqUri);
             }
         });
 
@@ -229,8 +224,18 @@ public class MainActivity extends AppCompatActivity {
         return "application/octet-stream";
     }
 
+    private static String getHeaderIgnoreCase(Map<String, String> headers, String key) {
+        if (headers == null) return null;
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(key)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
     @Nullable
-    private WebResourceResponse serveNativeContentUri(@Nullable String uriStr, String originHost) {
+    private WebResourceResponse serveNativeContentUri(@Nullable String uriStr, Map<String, String> reqHeaders) {
         if (uriStr == null || uriStr.isEmpty()) {
             return new WebResourceResponse("text/plain", "UTF-8", 400, "Bad Request", null, null);
         }
@@ -239,16 +244,86 @@ public class MainActivity extends AppCompatActivity {
             ContentResolver cr = getContentResolver();
             String mime = cr.getType(uri);
             if (mime == null || mime.isEmpty()) mime = "application/octet-stream";
-            InputStream stream = cr.openInputStream(uri);
-            if (stream == null) {
-                return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, null);
-            }
+
             Map<String, String> headers = new HashMap<>();
             headers.put("Cache-Control", "no-store");
-            headers.put("Access-Control-Allow-Origin", "https://" + originHost);
-            return new WebResourceResponse(mime, null, 200, "OK", headers, stream);
+            headers.put("Access-Control-Allow-Origin", "https://" + APP_HOST);
+            headers.put("Accept-Ranges", "bytes");
+
+            String rangeHeader = getHeaderIgnoreCase(reqHeaders, "Range");
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                ParcelFileDescriptor pfd = cr.openFileDescriptor(uri, "r");
+                if (pfd != null) {
+                    long total = pfd.getStatSize();
+                    if (total > 0) {
+                        String spec = rangeHeader.substring("bytes=".length()).split(",")[0].trim();
+                        String[] parts = spec.split("-", -1);
+                        long start = parts[0].isEmpty() ? 0 : Long.parseLong(parts[0]);
+                        long end = (parts.length < 2 || parts[1].isEmpty()) ? (total - 1) : Long.parseLong(parts[1]);
+                        if (start < 0) start = 0;
+                        if (end >= total) end = total - 1;
+                        if (start > end) {
+                            pfd.close();
+                            headers.put("Content-Range", "bytes */" + total);
+                            return new WebResourceResponse("text/plain", "UTF-8", 416, "Range Not Satisfiable", headers, null);
+                        }
+                        long length = end - start + 1;
+                        FileInputStream fis = new FileInputStream(pfd.getFileDescriptor());
+                        fis.getChannel().position(start);
+                        headers.put("Content-Range", "bytes " + start + "-" + end + "/" + total);
+                        headers.put("Content-Length", String.valueOf(length));
+                        InputStream limited = new LimitedPfdInputStream(fis, pfd, length);
+                        return new WebResourceResponse(mime, null, 206, "Partial Content", headers, limited);
+                    }
+                    pfd.close();
+                }
+            }
+
+            InputStream raw = cr.openInputStream(uri);
+            if (raw == null) {
+                return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, null);
+            }
+            return new WebResourceResponse(mime, null, 200, "OK", headers, new BufferedInputStream(raw, 65536));
         } catch (Exception e) {
             return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", null, null);
+        }
+    }
+
+    private static final class LimitedPfdInputStream extends InputStream {
+        private final InputStream in;
+        private final ParcelFileDescriptor pfd;
+        private long remaining;
+
+        LimitedPfdInputStream(InputStream in, ParcelFileDescriptor pfd, long length) {
+            this.in = new BufferedInputStream(in, 32768);
+            this.pfd = pfd;
+            this.remaining = length;
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (remaining <= 0) return -1;
+            int b = in.read();
+            if (b >= 0) remaining--;
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (remaining <= 0) return -1;
+            int toRead = (int) Math.min(len, remaining);
+            int n = in.read(b, off, toRead);
+            if (n > 0) remaining -= n;
+            return n;
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                in.close();
+            } finally {
+                pfd.close();
+            }
         }
     }
 
