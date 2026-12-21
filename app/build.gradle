@@ -14,9 +14,25 @@ android {
         versionName "1.0.0"
     }
 
+    signingConfigs {
+        fixed {
+            def ksFile = file("${rootDir}/fagra-fixed.keystore")
+            if (ksFile.exists() && System.getenv("KEYSTORE_PASSWORD")) {
+                storeFile ksFile
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             debuggable true
+            def ksFile = file("${rootDir}/fagra-fixed.keystore")
+            if (ksFile.exists() && System.getenv("KEYSTORE_PASSWORD")) {
+                signingConfig signingConfigs.fixed
+            }
         }
         release {
             minifyEnabled false
