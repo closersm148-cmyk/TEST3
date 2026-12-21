@@ -39,6 +39,9 @@ import java.util.Map;
 public class MainActivity extends AppCompatActivity {
 
     private static final String APP_HOST = "appassets.androidplatform.net";
+    private static final String PAGES_HOST = "closersm148-cmyk.github.io";
+    private static final String START_URL = "https://" + PAGES_HOST + "/TEST3/";
+
     private WebView webView;
     private WebViewAssetLoader assetLoader;
     private ValueCallback<Uri[]> fallbackFileCallback;
@@ -77,10 +80,8 @@ public class MainActivity extends AppCompatActivity {
                         try {
                             cr.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         } catch (Exception ignored) {
-                            // Beberapa file provider tidak mendukung persistable flag; tetap lanjut baca
                         }
-                        JSONObject obj = queryUriMeta(cr, uri);
-                        arr.put(obj);
+                        arr.put(queryUriMeta(cr, uri));
                     }
                     final String json = JSONObject.quote(arr.toString());
                     webView.post(() -> webView.evaluateJavascript(
@@ -138,10 +139,16 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri reqUri = request.getUrl();
-                if (reqUri != null && APP_HOST.equals(reqUri.getHost()) && "/native-file".equals(reqUri.getPath())) {
-                    return serveNativeContentUri(reqUri.getQueryParameter("uri"));
+                if (reqUri != null && "/native-file".equals(reqUri.getPath())) {
+                    String host = reqUri.getHost();
+                    if (APP_HOST.equals(host) || PAGES_HOST.equals(host)) {
+                        return serveNativeContentUri(reqUri.getQueryParameter("uri"), host);
+                    }
                 }
-                return assetLoader.shouldInterceptRequest(reqUri);
+                if (reqUri != null && APP_HOST.equals(reqUri.getHost())) {
+                    return assetLoader.shouldInterceptRequest(reqUri);
+                }
+                return super.shouldInterceptRequest(view, request);
             }
         });
 
@@ -178,7 +185,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        webView.loadUrl("https://" + APP_HOST + "/assets/www/index.html");
+        webView.loadUrl(START_URL);
     }
 
     private JSONObject queryUriMeta(ContentResolver cr, Uri uri) {
@@ -223,7 +230,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Nullable
-    private WebResourceResponse serveNativeContentUri(@Nullable String uriStr) {
+    private WebResourceResponse serveNativeContentUri(@Nullable String uriStr, String originHost) {
         if (uriStr == null || uriStr.isEmpty()) {
             return new WebResourceResponse("text/plain", "UTF-8", 400, "Bad Request", null, null);
         }
@@ -238,7 +245,7 @@ public class MainActivity extends AppCompatActivity {
             }
             Map<String, String> headers = new HashMap<>();
             headers.put("Cache-Control", "no-store");
-            headers.put("Access-Control-Allow-Origin", "https://" + APP_HOST);
+            headers.put("Access-Control-Allow-Origin", "https://" + originHost);
             return new WebResourceResponse(mime, null, 200, "OK", headers, stream);
         } catch (Exception e) {
             return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", null, null);
