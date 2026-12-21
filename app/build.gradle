@@ -2,6 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
+def autoVersionCode = System.getenv("GITHUB_RUN_NUMBER") ? System.getenv("GITHUB_RUN_NUMBER").toInteger() : 3
+def autoVersionName = System.getenv("GITHUB_RUN_NUMBER") ? "1.0.${System.getenv("GITHUB_RUN_NUMBER")}" : "1.0.2"
+
 android {
     namespace 'com.fagra.reader'
     compileSdk 35
@@ -10,8 +13,8 @@ android {
         applicationId "com.fagra.reader.v2"
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName "1.0.2"
+        versionCode autoVersionCode
+        versionName autoVersionName
     }
 
     signingConfigs {
