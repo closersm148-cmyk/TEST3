@@ -1040,12 +1040,33 @@
       showToast('Membuka PDF (mode streaming cepat)...', 'info');
       cleanupCurrentDocument();
       state.pdfUrl = isBlobUrl ? pdfUrl : null;
-      const pdfDoc = await pdfjsLib.getDocument({
-        url: pdfUrl,
-        rangeChunkSize: 262144,
-        disableAutoFetch: true,
-        disableStream: false
-      }).promise;
+      const absUrl = /^https?:/i.test(pdfUrl) || pdfUrl.startsWith('blob:')
+        ? pdfUrl
+        : new URL(pdfUrl, window.location.origin).href;
+
+      let pdfDoc;
+      try {
+        pdfDoc = await pdfjsLib.getDocument({
+          url: absUrl,
+          rangeChunkSize: 262144,
+          disableAutoFetch: true,
+          disableStream: false
+        }).promise;
+      } catch (streamErr) {
+        if (isBlobUrl) throw streamErr;
+        // Fallback otomatis jika streaming Range tidak didukung provider file ini
+        console.warn('Streaming PDF gagal, fallback ke blob lokal:', streamErr);
+        const res = await fetch(absUrl);
+        if (!res.ok) throw new Error('Gagal membaca file PDF dari penyimpanan.');
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        state.pdfUrl = blobUrl;
+        pdfDoc = await pdfjsLib.getDocument({
+          url: blobUrl,
+          disableAutoFetch: true,
+          disableStream: false
+        }).promise;
+      }
       const total = pdfDoc.numPages || 0;
       if (!total) {
         showToast('Tidak ditemukan halaman di dalam file PDF.', 'warn');
