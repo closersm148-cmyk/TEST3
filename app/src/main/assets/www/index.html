@@ -1032,6 +1032,58 @@
       return resumedPage;
     }
 
+    async function openPdfFromUrl(pdfUrl, isBlobUrl, docMeta) {
+      if (!window.pdfjsLib) {
+        throw new Error('Library PDF.js belum termuat. Pastikan koneksi internet aktif lalu muat ulang halaman.');
+      }
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      showToast('Membuka PDF (mode streaming cepat)...', 'info');
+      cleanupCurrentDocument();
+      state.pdfUrl = isBlobUrl ? pdfUrl : null;
+      const pdfDoc = await pdfjsLib.getDocument({
+        url: pdfUrl,
+        rangeChunkSize: 262144,
+        disableAutoFetch: true,
+        disableStream: false
+      }).promise;
+      const total = pdfDoc.numPages || 0;
+      if (!total) {
+        showToast('Tidak ditemukan halaman di dalam file PDF.', 'warn');
+        return;
+      }
+      const truncated = total > MAX_PAGES;
+      const count = Math.min(total, MAX_PAGES);
+      state.pdfDoc = pdfDoc;
+
+      const p1 = await pdfDoc.getPage(1);
+      const vp1 = p1.getViewport({ scale: 1 });
+      const defaultRatio = vp1.width / Math.max(1, vp1.height);
+      p1.cleanup();
+
+      const pages = [];
+      for (let pageNum = 1; pageNum <= count; pageNum++) {
+        pages.push({
+          kind: 'pdf',
+          pageNum,
+          aspectRatio: defaultRatio,
+          url: null,
+          slotEl: null,
+          imgEl: null,
+          loading: false,
+          rendered: false
+        });
+      }
+
+      const resumedPage = await activateDocument(pages, defaultRatio, docMeta);
+      if (resumedPage > 1) {
+        showToast(`Melanjutkan dari halaman ${resumedPage}/${count}.`, 'success');
+      } else if (truncated) {
+        showToast(`Maksimal ${MAX_PAGES} halaman. ${MAX_PAGES} halaman pertama siap dibaca!`, 'warn');
+      } else {
+        showToast(`${count} halaman PDF siap dibaca (streaming cepat).`, 'success');
+      }
+    }
+
     async function handleFiles(fileList, fileHandles = null, nativeRefs = null) {
       const rawFiles = [...fileList].filter(Boolean);
       if (!rawFiles.length) return;
@@ -1054,62 +1106,14 @@
 
       try {
         if (pdfFile) {
-          if (!window.pdfjsLib) {
-            throw new Error('Library PDF.js belum termuat. Pastikan koneksi internet aktif lalu muat ulang halaman.');
-          }
-          pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-          showToast('Membaca file PDF...', 'info');
-          cleanupCurrentDocument();
           const pdfUrl = URL.createObjectURL(pdfFile);
-          state.pdfUrl = pdfUrl;
-          const pdfDoc = await pdfjsLib.getDocument({
-            url: pdfUrl,
-            disableAutoFetch: true,
-            disableStream: false
-          }).promise;
-          const total = pdfDoc.numPages || 0;
-          if (!total) {
-            showToast('Tidak ditemukan halaman di dalam file PDF.', 'warn');
-            return;
-          }
-          const truncated = total > MAX_PAGES;
-          const count = Math.min(total, MAX_PAGES);
-          state.pdfDoc = pdfDoc;
-
-          // Ambil rasio halaman 1 agar layout awal langsung presisi
-          const p1 = await pdfDoc.getPage(1);
-          const vp1 = p1.getViewport({ scale: 1 });
-          const defaultRatio = vp1.width / Math.max(1, vp1.height);
-          p1.cleanup();
-
-          const pages = [];
-          for (let pageNum = 1; pageNum <= count; pageNum++) {
-            pages.push({
-              kind: 'pdf',
-              pageNum,
-              aspectRatio: defaultRatio,
-              url: null,
-              slotEl: null,
-              imgEl: null,
-              loading: false,
-              rendered: false
-            });
-          }
-
-          const resumedPage = await activateDocument(pages, defaultRatio, {
+          await openPdfFromUrl(pdfUrl, true, {
             name: pdfFile.name,
             kindLabel: 'PDF',
             size: pdfFile.size || 0,
             fileHandles: pdfPair && pdfPair.handle ? [pdfPair.handle] : null,
             nativeRefs: pdfPair && pdfPair.nativeRef ? [pdfPair.nativeRef] : null
           });
-          if (resumedPage > 1) {
-            showToast(`Melanjutkan dari halaman ${resumedPage}/${count}.`, 'success');
-          } else if (truncated) {
-            showToast(`Maksimal ${MAX_PAGES} halaman. ${MAX_PAGES} halaman pertama siap dibaca!`, 'warn');
-          } else {
-            showToast(`${count} halaman PDF siap dibaca (mode hemat RAM).`, 'success');
-          }
         } else if (archiveFile) {
           const isRar = /\.(rar|cbr)$/i.test(archiveFile.name);
           const res = isRar ? await extractRarImages(archiveFile) : await extractZipImages(archiveFile);
@@ -1577,7 +1581,22 @@
         }
         return;
       }
-      // PDF / ZIP / RAR: ambil byte stream sekali lalu langsung proses
+      // PDF: langsung streaming via HTTP Range tanpa menyalin seluruh file ke RAM!
+      const pdfNative = normalized.find(it =>
+        it.mime === 'application/pdf' || /\.pdf$/i.test(it.name)
+      );
+      if (pdfNative) {
+        const streamUrl = `/native-file?uri=${encodeURIComponent(pdfNative.uri)}`;
+        await openPdfFromUrl(streamUrl, false, {
+          name: pdfNative.name,
+          kindLabel: 'PDF',
+          size: pdfNative.size || 0,
+          nativeRefs: [pdfNative]
+        });
+        return;
+      }
+
+      // ZIP / RAR: ambil byte stream sekali lalu langsung proses
       const loadedFiles = [];
       for (const it of normalized) {
         const url = `/native-file?uri=${encodeURIComponent(it.uri)}`;
