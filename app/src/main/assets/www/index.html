@@ -534,7 +534,8 @@
     // 1. APPLICATION STATE
     // =========================================================================
     const MAX_PAGES = 1000;
-    const WINDOW_RADIUS = 3; // Render aktif ±3 halaman di sekitar layar (maks ~7 halaman di RAM, loading lebih cepat)
+    const WINDOW_RADIUS = 6; // Pre-render aktif ±6 halaman di sekitar layar agar geser halaman mulus tanpa kedip loading
+    const UNMOUNT_RADIUS = 12; // Hysteresis: baru lepaskan dari RAM jika lebih dari 12 halaman dari posisi baca
     const state = {
       pages: [],      // [{ kind: 'blob'|'pdf', blob?, pageNum?, aspectRatio, url, slotEl, imgEl, loading, rendered }]
       segments: [],   // alias length untuk indikator halaman
@@ -886,8 +887,10 @@
       const maxIdx = Math.min(state.pages.length - 1, c + WINDOW_RADIUS);
       const sessionId = state.pdfSessionId;
 
+      const keepMin = Math.max(0, c - UNMOUNT_RADIUS);
+      const keepMax = Math.min(state.pages.length - 1, c + UNMOUNT_RADIUS);
       for (let i = 0; i < state.pages.length; i++) {
-        if (i < minIdx || i > maxIdx) {
+        if (i < keepMin || i > keepMax) {
           if (state.pages[i].url || state.pages[i].rendered) {
             unmountPage(i);
           }
@@ -1037,36 +1040,28 @@
         throw new Error('Library PDF.js belum termuat. Pastikan koneksi internet aktif lalu muat ulang halaman.');
       }
       pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-      showToast('Membuka PDF (mode streaming cepat)...', 'info');
+      showToast('Membuka PDF...', 'info');
       cleanupCurrentDocument();
       state.pdfUrl = isBlobUrl ? pdfUrl : null;
       const absUrl = /^https?:/i.test(pdfUrl) || pdfUrl.startsWith('blob:')
         ? pdfUrl
         : new URL(pdfUrl, window.location.origin).href;
 
-      let pdfDoc;
-      try {
-        pdfDoc = await pdfjsLib.getDocument({
-          url: absUrl,
-          rangeChunkSize: 262144,
-          disableAutoFetch: true,
-          disableStream: false
-        }).promise;
-      } catch (streamErr) {
-        if (isBlobUrl) throw streamErr;
-        // Fallback otomatis jika streaming Range tidak didukung provider file ini
-        console.warn('Streaming PDF gagal, fallback ke blob lokal:', streamErr);
+      let finalUrl = absUrl;
+      if (!isBlobUrl && absUrl.includes('/native-file?')) {
+        // Muat sekali ke Blob URL lokal agar saat geser halaman 100% instan di RAM tanpa bolak-balik jembatan Android
         const res = await fetch(absUrl);
         if (!res.ok) throw new Error('Gagal membaca file PDF dari penyimpanan.');
         const blob = await res.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        state.pdfUrl = blobUrl;
-        pdfDoc = await pdfjsLib.getDocument({
-          url: blobUrl,
-          disableAutoFetch: true,
-          disableStream: false
-        }).promise;
+        finalUrl = URL.createObjectURL(blob);
+        state.pdfUrl = finalUrl;
       }
+
+      const pdfDoc = await pdfjsLib.getDocument({
+        url: finalUrl,
+        disableAutoFetch: true,
+        disableStream: false
+      }).promise;
       const total = pdfDoc.numPages || 0;
       if (!total) {
         showToast('Tidak ditemukan halaman di dalam file PDF.', 'warn');
@@ -1101,7 +1096,7 @@
       } else if (truncated) {
         showToast(`Maksimal ${MAX_PAGES} halaman. ${MAX_PAGES} halaman pertama siap dibaca!`, 'warn');
       } else {
-        showToast(`${count} halaman PDF siap dibaca (streaming cepat).`, 'success');
+        showToast(`${count} halaman PDF siap dibaca.`, 'success');
       }
     }
 
