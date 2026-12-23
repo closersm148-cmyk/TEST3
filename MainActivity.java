@@ -353,16 +353,38 @@ public class MainActivity extends AppCompatActivity {
         activePrefetchWidth = reqW;
         prefetchExecutor.execute(() -> {
             if (!uriStr.equals(activePrefetchUri) || centerIdx != activePrefetchCenter) return;
-            int[] offsets = new int[]{1, 2, -1, 3, -2, 4};
-            for (int off : offsets) {
+            int total = cachedPdfPageCount;
+            if (total <= 0) return;
+
+            // Fase 1: Prioritas instan di sekitar halaman yang sedang dibuka (±3 halaman)
+            int[] nearOffsets = new int[]{1, 2, -1, 3, -2, 4};
+            for (int off : nearOffsets) {
                 if (!uriStr.equals(activePrefetchUri) || centerIdx != activePrefetchCenter) return;
                 int target = centerIdx + off;
-                if (target < 0) continue;
-                if (cachedPdfPageCount > 0 && target >= cachedPdfPageCount) continue;
+                if (target < 0 || target >= total) continue;
                 String key = makePageCacheKey(uriStr, target, reqW);
                 if (pdfPageCache.get(key) != null) continue;
                 try {
                     renderPdfPageToJpeg(uriStr, target, reqW);
+                } catch (Exception ignored) {
+                    return;
+                }
+            }
+
+            // Fase 2: Lanjut muat halaman berikutnya di background (PDF tipis bisa langsung full, PDF tebal dibatasi agar RAM aman)
+            int maxPrefetch = Math.min(total, 60);
+            int prefetched = 0;
+            int maxCacheBytes = (int) (pdfPageCache.maxSize() * 0.85);
+            for (int step = 5; step < total && prefetched < maxPrefetch; step++) {
+                if (!uriStr.equals(activePrefetchUri) || centerIdx != activePrefetchCenter) return;
+                if (pdfPageCache.size() >= maxCacheBytes) break;
+                int target = centerIdx + step;
+                if (target >= total) break;
+                String key = makePageCacheKey(uriStr, target, reqW);
+                if (pdfPageCache.get(key) != null) continue;
+                try {
+                    renderPdfPageToJpeg(uriStr, target, reqW);
+                    prefetched++;
                 } catch (Exception ignored) {
                     break;
                 }
