@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.util.LruCache;
 import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
 import android.webkit.ValueCallback;
@@ -43,10 +44,13 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -60,13 +64,19 @@ public class MainActivity extends AppCompatActivity {
 
     private ActivityResultLauncher<Intent> nativePickerLauncher;
     private ActivityResultLauncher<Intent> webChooserLauncher;
-    private ActivityResultLauncher<Intent> nativePdfLauncher;
 
-    // Cache PdfRenderer native agar membuka & geser halaman PDF secepat Adobe PDF
+    // Native PdfRenderer + LruCache RAM + prefetch background agar scroll cepat di dalam WebView
     private final Object pdfLock = new Object();
     private String cachedPdfUri = null;
     private ParcelFileDescriptor cachedPdfPfd = null;
     private PdfRenderer cachedPdfRenderer = null;
+    private int cachedPdfPageCount = 0;
+
+    private LruCache<String, byte[]> pdfPageCache;
+    private final ExecutorService prefetchExecutor = Executors.newSingleThreadExecutor();
+    private volatile String activePrefetchUri = null;
+    private volatile int activePrefetchCenter = -1;
+    private volatile int activePrefetchWidth = 1080;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -75,6 +85,16 @@ public class MainActivity extends AppCompatActivity {
 
         getWindow().setStatusBarColor(Color.parseColor("#07111f"));
         getWindow().setNavigationBarColor(Color.parseColor("#07111f"));
+
+        // Alokasikan cache JPEG halaman PDF hingga ~20% heap (maks 48 MB, min 12 MB)
+        long maxHeapBytes = Runtime.getRuntime().maxMemory();
+        int cacheBytes = (int) Math.max(12L * 1024 * 1024, Math.min(48L * 1024 * 1024, maxHeapBytes / 5));
+        pdfPageCache = new LruCache<String, byte[]>(cacheBytes) {
+            @Override
+            protected int sizeOf(String key, byte[] value) {
+                return value == null ? 0 : value.length;
+            }
+        };
 
         nativePickerLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
@@ -129,21 +149,6 @@ public class MainActivity extends AppCompatActivity {
                     }
                     fallbackFileCallback.onReceiveValue(out);
                     fallbackFileCallback = null;
-                }
-        );
-
-        nativePdfLauncher = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(),
-                result -> {
-                    if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                        String u = result.getData().getStringExtra(PdfReaderActivity.EXTRA_URI);
-                        int lp = result.getData().getIntExtra(PdfReaderActivity.RESULT_LAST_PAGE, 1);
-                        final String qUri = JSONObject.quote(u == null ? "" : u);
-                        webView.post(() -> webView.evaluateJavascript(
-                                "window.__onNativePdfClosed && window.__onNativePdfClosed(" + qUri + ", " + lp + ");",
-                                null
-                        ));
-                    }
                 }
         );
 
@@ -240,7 +245,11 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        prefetchExecutor.shutdownNow();
         closeCachedPdf();
+        if (pdfPageCache != null) {
+            pdfPageCache.evictAll();
+        }
         super.onDestroy();
     }
 
@@ -255,6 +264,7 @@ public class MainActivity extends AppCompatActivity {
             cachedPdfRenderer = null;
             cachedPdfPfd = null;
             cachedPdfUri = null;
+            cachedPdfPageCount = 0;
         }
     }
 
@@ -263,33 +273,39 @@ public class MainActivity extends AppCompatActivity {
             return cachedPdfRenderer;
         }
         closeCachedPdf();
+        if (pdfPageCache != null) {
+            pdfPageCache.evictAll();
+        }
         Uri uri = Uri.parse(uriStr);
         ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r");
         if (pfd == null) throw new IllegalStateException("Tidak bisa membuka file PDF.");
         cachedPdfPfd = pfd;
         cachedPdfRenderer = new PdfRenderer(pfd);
         cachedPdfUri = uriStr;
+        cachedPdfPageCount = cachedPdfRenderer.getPageCount();
         return cachedPdfRenderer;
     }
 
-    private WebResourceResponse serveNativePdfPage(@Nullable String uriStr, @Nullable String pageStr, @Nullable String wStr) {
-        if (uriStr == null || uriStr.isEmpty()) {
-            return new WebResourceResponse("text/plain", "UTF-8", 400, "Bad Request", null, null);
-        }
-        int pageIdx = 0;
-        int reqW = 1080;
-        try { pageIdx = Integer.parseInt(pageStr); } catch (Exception ignored) {}
-        try { reqW = Integer.parseInt(wStr); } catch (Exception ignored) {}
-        reqW = Math.max(600, Math.min(1600, reqW));
+    private String makePageCacheKey(String uriStr, int pageIdx, int reqW) {
+        return uriStr + "|" + pageIdx + "|" + reqW;
+    }
+
+    private byte[] renderPdfPageToJpeg(String uriStr, int pageIdx, int reqW) throws Exception {
+        String key = makePageCacheKey(uriStr, pageIdx, reqW);
+        byte[] hit = pdfPageCache.get(key);
+        if (hit != null) return hit;
 
         byte[] jpegBytes;
         synchronized (pdfLock) {
+            hit = pdfPageCache.get(key);
+            if (hit != null) return hit;
+
             PdfRenderer.Page page = null;
             Bitmap bitmap = null;
             try {
                 PdfRenderer renderer = getOrOpenPdfRenderer(uriStr);
                 if (pageIdx < 0 || pageIdx >= renderer.getPageCount()) {
-                    return new WebResourceResponse("text/plain", "UTF-8", 404, "Page Not Found", null, null);
+                    return null;
                 }
                 page = renderer.openPage(pageIdx);
                 int pw = Math.max(1, page.getWidth());
@@ -297,7 +313,6 @@ public class MainActivity extends AppCompatActivity {
                 float scale = (float) reqW / (float) pw;
                 int bw = Math.max(1, Math.round(pw * scale));
                 int bh = Math.max(1, Math.round(ph * scale));
-                // Batasi tinggi ekstrem agar tidak OOM di HP RAM kecil
                 if (bh > 4096) {
                     float clamp = 4096f / (float) bh;
                     bh = 4096;
@@ -310,10 +325,8 @@ public class MainActivity extends AppCompatActivity {
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
 
                 ByteArrayOutputStream baos = new ByteArrayOutputStream(bw * bh / 8);
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 88, baos);
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 86, baos);
                 jpegBytes = baos.toByteArray();
-            } catch (Exception e) {
-                return new WebResourceResponse("text/plain", "UTF-8", 500, "Render Error", null, null);
             } finally {
                 if (page != null) {
                     try { page.close(); } catch (Exception ignored) {}
@@ -323,11 +336,59 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         }
+        if (jpegBytes != null && jpegBytes.length > 0) {
+            pdfPageCache.put(key, jpegBytes);
+        }
+        return jpegBytes;
+    }
 
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Cache-Control", "no-store");
-        headers.put("Access-Control-Allow-Origin", "https://" + APP_HOST);
-        return new WebResourceResponse("image/jpeg", null, 200, "OK", headers, new ByteArrayInputStream(jpegBytes));
+    private void schedulePrefetch(String uriStr, int centerIdx, int reqW) {
+        if (reqW <= 400) return; // Abaikan thumbnail kecil (cover library)
+        activePrefetchUri = uriStr;
+        activePrefetchCenter = centerIdx;
+        activePrefetchWidth = reqW;
+        prefetchExecutor.execute(() -> {
+            if (!uriStr.equals(activePrefetchUri) || centerIdx != activePrefetchCenter) return;
+            int[] offsets = new int[]{1, 2, -1, 3, -2, 4};
+            for (int off : offsets) {
+                if (!uriStr.equals(activePrefetchUri) || centerIdx != activePrefetchCenter) return;
+                int target = centerIdx + off;
+                if (target < 0) continue;
+                if (cachedPdfPageCount > 0 && target >= cachedPdfPageCount) continue;
+                String key = makePageCacheKey(uriStr, target, reqW);
+                if (pdfPageCache.get(key) != null) continue;
+                try {
+                    renderPdfPageToJpeg(uriStr, target, reqW);
+                } catch (Exception ignored) {
+                    break;
+                }
+            }
+        });
+    }
+
+    private WebResourceResponse serveNativePdfPage(@Nullable String uriStr, @Nullable String pageStr, @Nullable String wStr) {
+        if (uriStr == null || uriStr.isEmpty()) {
+            return new WebResourceResponse("text/plain", "UTF-8", 400, "Bad Request", null, null);
+        }
+        int pageIdx = 0;
+        int reqW = 1080;
+        try { pageIdx = Integer.parseInt(pageStr); } catch (Exception ignored) {}
+        try { reqW = Integer.parseInt(wStr); } catch (Exception ignored) {}
+        reqW = Math.max(200, Math.min(1600, reqW));
+
+        try {
+            byte[] jpegBytes = renderPdfPageToJpeg(uriStr, pageIdx, reqW);
+            if (jpegBytes == null) {
+                return new WebResourceResponse("text/plain", "UTF-8", 404, "Page Not Found", null, null);
+            }
+            schedulePrefetch(uriStr, pageIdx, reqW);
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "public, max-age=300");
+            headers.put("Access-Control-Allow-Origin", "https://" + APP_HOST);
+            return new WebResourceResponse("image/jpeg", null, 200, "OK", headers, new ByteArrayInputStream(jpegBytes));
+        } catch (Exception e) {
+            return new WebResourceResponse("text/plain", "UTF-8", 500, "Render Error", null, null);
+        }
     }
 
     private JSONObject queryUriMeta(ContentResolver cr, Uri uri) {
@@ -403,6 +464,45 @@ public class MainActivity extends AppCompatActivity {
         nativePickerLauncher.launch(intent);
     }
 
+    private String sha256Hex(byte[] data) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(data);
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private byte[] readAllBytes(InputStream is) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (InputStream bis = new BufferedInputStream(is)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = bis.read(buf)) >= 0) {
+                baos.write(buf, 0, n);
+            }
+        }
+        return baos.toByteArray();
+    }
+
+    private byte[] readCurrentLocalIndex() {
+        File live = new File(getFilesDir(), LIVE_INDEX_FILE);
+        if (live.exists() && live.length() > 1024) {
+            try (FileInputStream fis = new FileInputStream(live)) {
+                return readAllBytes(fis);
+            } catch (Exception ignored) {}
+        }
+        try (InputStream assetIs = getAssets().open("www/index.html")) {
+            return readAllBytes(assetIs);
+        } catch (Exception ignored) {}
+        return null;
+    }
+
     private void runLiveUpdate() {
         new Thread(() -> {
             HttpURLConnection conn = null;
@@ -417,29 +517,33 @@ public class MainActivity extends AppCompatActivity {
                     notifyUpdateResult(false, "Gagal mengunduh (HTTP " + code + "). Pastikan repo TEST3 Public.");
                     return;
                 }
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                try (InputStream is = new BufferedInputStream(conn.getInputStream())) {
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = is.read(buf)) >= 0) {
-                        baos.write(buf, 0, n);
-                    }
-                }
-                byte[] bytes = baos.toByteArray();
-                String check = new String(bytes, 0, Math.min(bytes.length, 512), "UTF-8").toLowerCase();
-                if (bytes.length < 2048 || (!check.contains("<!doctype html") && !check.contains("<html"))) {
+                byte[] remoteBytes = readAllBytes(conn.getInputStream());
+                String check = new String(remoteBytes, 0, Math.min(remoteBytes.length, 512), "UTF-8").toLowerCase();
+                if (remoteBytes.length < 2048 || (!check.contains("<!doctype html") && !check.contains("<html"))) {
                     notifyUpdateResult(false, "File update tidak valid.");
                     return;
                 }
+
+                // Bandingkan SHA-256 dengan index.html aktif agar tidak menimpa kalau isinya sudah sama
+                byte[] localBytes = readCurrentLocalIndex();
+                if (localBytes != null) {
+                    String remoteHash = sha256Hex(remoteBytes);
+                    String localHash = sha256Hex(localBytes);
+                    if (!remoteHash.isEmpty() && remoteHash.equals(localHash)) {
+                        notifyUpdateResult(false, "Sudah versi terbaru.");
+                        return;
+                    }
+                }
+
                 File tmp = new File(getFilesDir(), LIVE_INDEX_FILE + ".tmp");
                 File dest = new File(getFilesDir(), LIVE_INDEX_FILE);
                 try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                    fos.write(bytes);
+                    fos.write(remoteBytes);
                 }
                 if (dest.exists()) dest.delete();
                 if (!tmp.renameTo(dest)) {
                     try (FileOutputStream fos = new FileOutputStream(dest)) {
-                        fos.write(bytes);
+                        fos.write(remoteBytes);
                     }
                     tmp.delete();
                 }
@@ -493,17 +597,6 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             return obj.toString();
-        }
-
-        @JavascriptInterface
-        public void openNativePdf(String uriStr, String title, int startPage) {
-            runOnUiThread(() -> {
-                Intent intent = new Intent(MainActivity.this, PdfReaderActivity.class);
-                intent.putExtra(PdfReaderActivity.EXTRA_URI, uriStr);
-                intent.putExtra(PdfReaderActivity.EXTRA_TITLE, title);
-                intent.putExtra(PdfReaderActivity.EXTRA_START_PAGE, startPage);
-                nativePdfLauncher.launch(intent);
-            });
         }
 
         @JavascriptInterface
