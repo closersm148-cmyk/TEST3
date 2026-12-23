@@ -391,23 +391,33 @@
 
     <div class="w-px h-5 bg-sky-200/20"></div>
 
-    <button id="btnSpeedSlow" type="button" data-speed="slow" aria-pressed="false" aria-label="Kecepatan Lambat"
-      class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
-      title="Lambat">
-      <i data-lucide="snail" class="w-4 h-4"></i>
-    </button>
+    <div id="speedControlWrap" class="relative flex items-center">
+      <button id="btnSpeedToggle" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Kecepatan Scroll"
+        class="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
+        title="Kecepatan: Sedang (ketuk untuk ubah)">
+        <i data-lucide="person-standing" class="w-4 h-4"></i>
+      </button>
 
-    <button id="btnSpeedMedium" type="button" data-speed="medium" aria-pressed="true" aria-label="Kecepatan Sedang"
-      class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#ffd97d]/20 hover:bg-[#ffd97d]/30 text-[#ffe89e] border border-[#ffd97d]/75 shadow-[0_0_12px_rgba(255,217,125,0.35)] transition cursor-pointer"
-      title="Sedang">
-      <i data-lucide="person-standing" class="w-4 h-4"></i>
-    </button>
+      <div id="speedPopover" class="glass-bar hidden absolute bottom-full mb-2.5 left-1/2 -translate-x-1/2 items-center gap-1.5 px-2 py-1.5 rounded-xl backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
+        <button id="btnSpeedSlow" type="button" data-speed="slow" aria-pressed="false" aria-label="Kecepatan Lambat"
+          class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
+          title="Lambat">
+          <i data-lucide="snail" class="w-4 h-4"></i>
+        </button>
 
-    <button id="btnSpeedFast" type="button" data-speed="fast" aria-pressed="false" aria-label="Kecepatan Cepat"
-      class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
-      title="Cepat">
-      <i data-lucide="zap" class="w-4 h-4"></i>
-    </button>
+        <button id="btnSpeedMedium" type="button" data-speed="medium" aria-pressed="true" aria-label="Kecepatan Sedang"
+          class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#ffd97d]/20 hover:bg-[#ffd97d]/30 text-[#ffe89e] border border-[#ffd97d]/75 shadow-[0_0_12px_rgba(255,217,125,0.35)] transition cursor-pointer"
+          title="Sedang">
+          <i data-lucide="person-standing" class="w-4 h-4"></i>
+        </button>
+
+        <button id="btnSpeedFast" type="button" data-speed="fast" aria-pressed="false" aria-label="Kecepatan Cepat"
+          class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
+          title="Cepat">
+          <i data-lucide="zap" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
 
     <div id="pageIndicatorWrap" class="flex items-center gap-1.5 relative">
       <div class="w-px h-5 bg-sky-200/20"></div>
@@ -444,6 +454,12 @@
       class="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
       title="Library & Riwayat Baca (Hemat Penyimpanan)">
       <i data-lucide="book-open" class="w-4 h-4"></i>
+    </button>
+
+    <button id="btnCheckUpdate" type="button" aria-label="Update Aplikasi"
+      class="hidden inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
+      title="Update Aplikasi dari GitHub">
+      <i data-lucide="refresh-cw" class="w-4 h-4"></i>
     </button>
   </div>
 
@@ -566,12 +582,16 @@
       btnAutoFit: document.getElementById('btnAutoFit'),
       btnOpenFolder: document.getElementById('btnOpenFolder'),
       btnOpenLibrary: document.getElementById('btnOpenLibrary'),
+      btnCheckUpdate: document.getElementById('btnCheckUpdate'),
       libraryModal: document.getElementById('libraryModal'),
       libraryDialog: document.getElementById('libraryDialog'),
       btnCloseLibrary: document.getElementById('btnCloseLibrary'),
       btnClearLibrary: document.getElementById('btnClearLibrary'),
       libraryEmpty: document.getElementById('libraryEmpty'),
       libraryGrid: document.getElementById('libraryGrid'),
+      speedControlWrap: document.getElementById('speedControlWrap'),
+      btnSpeedToggle: document.getElementById('btnSpeedToggle'),
+      speedPopover: document.getElementById('speedPopover'),
       btnSpeedSlow: document.getElementById('btnSpeedSlow'),
       btnSpeedMedium: document.getElementById('btnSpeedMedium'),
       btnSpeedFast: document.getElementById('btnSpeedFast'),
@@ -823,6 +843,9 @@
         }
       } finally {
         state.pdfRendering = false;
+        if (state.pdfRenderQueue.length && sessionId === state.pdfSessionId && state.pdfDoc) {
+          setTimeout(() => processPdfQueue(sessionId), 0);
+        }
       }
     }
 
@@ -852,6 +875,16 @@
           if (sessionId !== state.pdfSessionId || !isIndexInWindow(idx, state.currentPageIdx)) { p.loading = false; return; }
           const typedBlob = rawBlob.type ? rawBlob : new Blob([rawBlob], { type: p.mime || guessImageMime(p.name) });
           const url = URL.createObjectURL(typedBlob);
+          p.url = url;
+          await displayImageUrl(p, url, sessionId, true);
+        } else if (p.kind === 'nativePdf' && p.uri) {
+          const reqW = Math.min(1400, Math.max(800, Math.round((window.innerWidth || 400) * Math.min(2, window.devicePixelRatio || 1.5))));
+          const pageUrl = `https://appassets.androidplatform.net/native-pdf-page?uri=${encodeURIComponent(p.uri)}&page=${p.pageNum - 1}&w=${reqW}`;
+          const res = await fetch(pageUrl);
+          if (!res.ok) throw new Error(`Gagal merender halaman PDF ${p.pageNum}`);
+          const blob = await res.blob();
+          if (sessionId !== state.pdfSessionId || !isIndexInWindow(idx, state.currentPageIdx)) { p.loading = false; return; }
+          const url = URL.createObjectURL(blob);
           p.url = url;
           await displayImageUrl(p, url, sessionId, true);
         } else if (p.kind === 'pdf' && state.pdfDoc) {
@@ -896,7 +929,16 @@
           }
         }
       }
-      state.pdfRenderQueue = state.pdfRenderQueue.filter(i => i >= minIdx && i <= maxIdx);
+      // Reset p.loading saat halaman dikeluarkan dari antrean agar tidak pernah nyangkut loading selamanya!
+      const keptQueue = [];
+      for (const qIdx of state.pdfRenderQueue) {
+        if (qIdx >= minIdx && qIdx <= maxIdx) {
+          keptQueue.push(qIdx);
+        } else if (state.pages[qIdx] && !state.pages[qIdx].rendered && !state.pages[qIdx].url) {
+          state.pages[qIdx].loading = false;
+        }
+      }
+      state.pdfRenderQueue = keptQueue;
       // Prioritaskan halaman aktif dulu, lalu tetangga terdekat
       mountPage(c, sessionId);
       for (let d = 1; d <= WINDOW_RADIUS; d++) {
@@ -1310,6 +1352,7 @@
     }
 
     function openJumpPagePopover() {
+      closeSpeedPopover();
       if (!state.image || !state.pages.length) {
         showToast('Upload file terlebih dahulu.', 'info');
         return;
@@ -1423,6 +1466,16 @@
       el.btnAutoScroll.className = autoScroll.active ? ICON_BTN_YELLOW : ICON_BTN_BLUE;
       el.btnAutoScroll.innerHTML = `<i id="autoScrollIcon" data-lucide="${autoScroll.active ? 'pause' : 'play'}" class="w-4 h-4"></i>`;
 
+      const speedIcons = { slow: 'snail', medium: 'person-standing', fast: 'zap' };
+      const speedLabels = { slow: 'Lambat', medium: 'Sedang', fast: 'Cepat' };
+      if (el.btnSpeedToggle) {
+        const popoverOpen = el.speedPopover && !el.speedPopover.classList.contains('hidden');
+        el.btnSpeedToggle.className = popoverOpen ? ICON_BTN_YELLOW : ICON_BTN_BLUE;
+        el.btnSpeedToggle.setAttribute('aria-expanded', String(popoverOpen));
+        el.btnSpeedToggle.setAttribute('title', `Kecepatan: ${speedLabels[autoScroll.speed] || 'Sedang'} (ketuk untuk ubah)`);
+        el.btnSpeedToggle.innerHTML = `<i data-lucide="${speedIcons[autoScroll.speed] || 'person-standing'}" class="w-4 h-4"></i>`;
+      }
+
       [
         { btn: el.btnSpeedSlow, key: 'slow' },
         { btn: el.btnSpeedMedium, key: 'medium' },
@@ -1508,14 +1561,60 @@
       else startAutoScroll();
     });
 
+    function closeSpeedPopover() {
+      if (!el.speedPopover) return;
+      el.speedPopover.classList.add('hidden');
+      el.speedPopover.classList.remove('flex');
+      if (el.btnSpeedToggle) {
+        el.btnSpeedToggle.className = ICON_BTN_BLUE;
+        el.btnSpeedToggle.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    function openSpeedPopover() {
+      if (!el.speedPopover) return;
+      closeJumpPagePopover();
+      el.speedPopover.classList.remove('hidden');
+      el.speedPopover.classList.add('flex');
+      if (el.btnSpeedToggle) {
+        el.btnSpeedToggle.className = ICON_BTN_YELLOW;
+        el.btnSpeedToggle.setAttribute('aria-expanded', 'true');
+      }
+    }
+
+    if (el.btnSpeedToggle) {
+      el.btnSpeedToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (el.speedPopover.classList.contains('hidden')) openSpeedPopover();
+        else closeSpeedPopover();
+      });
+    }
+
+    if (el.speedPopover) {
+      el.speedPopover.addEventListener('click', (e) => e.stopPropagation());
+    }
+
     [el.btnSpeedSlow, el.btnSpeedMedium, el.btnSpeedFast].forEach((btn) => {
       btn.addEventListener('click', () => {
         autoScroll.speed = btn.dataset.speed;
         autoScroll.carry = 0;
+        closeSpeedPopover();
         updateAutoScrollUI();
         const labels = { slow: 'Lambat', medium: 'Sedang', fast: 'Cepat' };
         showToast(`Kecepatan scroll: ${labels[autoScroll.speed]}`, 'info');
       });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (el.speedPopover && !el.speedPopover.classList.contains('hidden') && !el.speedControlWrap.contains(e.target)) {
+        closeSpeedPopover();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && el.speedPopover && !el.speedPopover.classList.contains('hidden')) {
+        closeSpeedPopover();
+      }
     });
 
     // =========================================================================
@@ -1548,6 +1647,8 @@
     // 7. LIBRARY (HEMAT PENYIMPANAN: COVER + METADATA + HALAMAN TERAKHIR)
     // =========================================================================
     const HAS_NATIVE_BRIDGE = Boolean(window.FaGraNative && typeof window.FaGraNative.openFilePicker === 'function');
+    const HAS_NATIVE_PDF = Boolean(window.FaGraNative && typeof window.FaGraNative.getPdfInfo === 'function');
+    const HAS_NATIVE_UPDATE = Boolean(window.FaGraNative && typeof window.FaGraNative.updateFromGitHub === 'function');
     const HAS_FSA_PICKER = typeof window.showOpenFilePicker === 'function';
     const LIB_DB_NAME = 'fagra_reader_library_v1';
 
@@ -1597,11 +1698,56 @@
         }
         return;
       }
-      // PDF: langsung streaming via HTTP Range tanpa menyalin seluruh file ke RAM!
+      // PDF: gunakan mesin native Android PdfRenderer (setara Adobe PDF, instan tanpa salin ke RAM!)
       const pdfNative = normalized.find(it =>
         it.mime === 'application/pdf' || /\.pdf$/i.test(it.name)
       );
       if (pdfNative) {
+        if (HAS_NATIVE_PDF) {
+          try {
+            const infoRaw = window.FaGraNative.getPdfInfo(pdfNative.uri);
+            const info = JSON.parse(infoRaw || '{}');
+            const total = Number(info.pageCount) || 0;
+            if (total > 0) {
+              const truncated = total > MAX_PAGES;
+              const count = Math.min(total, MAX_PAGES);
+              const defaultRatio = (Number(info.width) > 0 && Number(info.height) > 0)
+                ? (Number(info.width) / Number(info.height))
+                : 0.72;
+              cleanupCurrentDocument();
+              const pages = [];
+              for (let pageNum = 1; pageNum <= count; pageNum++) {
+                pages.push({
+                  kind: 'nativePdf',
+                  uri: pdfNative.uri,
+                  pageNum,
+                  aspectRatio: defaultRatio,
+                  url: null,
+                  slotEl: null,
+                  imgEl: null,
+                  loading: false,
+                  rendered: false
+                });
+              }
+              const resumedPage = await activateDocument(pages, defaultRatio, {
+                name: pdfNative.name,
+                kindLabel: 'PDF',
+                size: pdfNative.size || 0,
+                nativeRefs: [pdfNative]
+              });
+              if (resumedPage > 1) {
+                showToast(`Melanjutkan dari halaman ${resumedPage}/${count}.`, 'success');
+              } else if (truncated) {
+                showToast(`Maksimal ${MAX_PAGES} halaman. ${MAX_PAGES} halaman pertama siap dibaca!`, 'warn');
+              } else {
+                showToast(`${count} halaman PDF siap dibaca (Native cepat).`, 'success');
+              }
+              return;
+            }
+          } catch (nativeErr) {
+            console.warn('Native PdfRenderer gagal, fallback ke PDF.js:', nativeErr);
+          }
+        }
         const streamUrl = `/native-file?uri=${encodeURIComponent(pdfNative.uri)}`;
         await openPdfFromUrl(streamUrl, false, {
           name: pdfNative.name,
@@ -2109,6 +2255,33 @@
       await renderLibraryGrid();
       showToast('Semua riwayat Library telah dihapus.', 'info');
     });
+
+    // Live Update button (hanya tampil di APK dengan jembatan update)
+    if (HAS_NATIVE_UPDATE && el.btnCheckUpdate) {
+      el.btnCheckUpdate.classList.remove('hidden');
+      let updating = false;
+      window.__onNativeUpdateResult = function(ok, message) {
+        updating = false;
+        el.btnCheckUpdate.className = ICON_BTN_BLUE;
+        const icon = el.btnCheckUpdate.querySelector('svg, i');
+        if (icon) icon.classList.remove('animate-spin');
+        if (ok) {
+          showToast(message || 'Update berhasil! Memuat ulang...', 'success');
+          setTimeout(() => { window.location.reload(); }, 700);
+        } else {
+          showToast(message || 'Gagal mengambil update dari GitHub.', 'error');
+        }
+      };
+      el.btnCheckUpdate.addEventListener('click', () => {
+        if (updating) return;
+        updating = true;
+        el.btnCheckUpdate.className = ICON_BTN_YELLOW;
+        const icon = el.btnCheckUpdate.querySelector('svg, i');
+        if (icon) icon.classList.add('animate-spin');
+        showToast('Mengunduh versi terbaru dari GitHub...', 'info');
+        window.FaGraNative.updateFromGitHub();
+      });
+    }
 
     // Initialize
     // Register PWA Service Worker
