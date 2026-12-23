@@ -159,7 +159,6 @@ public class MainActivity extends AppCompatActivity {
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#07111f"));
-        webView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null);
         setContentView(webView);
 
         WebSettings settings = webView.getSettings();
@@ -171,9 +170,9 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        // Matikan zoom bawaan WebView yang patah-patah; gunakan GPU pinch-to-zoom halus di index.html
-        settings.setSupportZoom(false);
-        settings.setBuiltInZoomControls(false);
+        // Zoom standar bawaan WebView yang ringan (tanpa tombol +/- melayang)
+        settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
 
         webView.addJavascriptInterface(new FaGraBridge(), "FaGraNative");
@@ -318,9 +317,9 @@ public class MainActivity extends AppCompatActivity {
                 float scale = (float) reqW / (float) pw;
                 int bw = Math.max(1, Math.round(pw * scale));
                 int bh = Math.max(1, Math.round(ph * scale));
-                if (bh > 4096) {
-                    float clamp = 4096f / (float) bh;
-                    bh = 4096;
+                if (bh > 5120) {
+                    float clamp = 5120f / (float) bh;
+                    bh = 5120;
                     bw = Math.max(1, Math.round(bw * clamp));
                 }
 
@@ -330,7 +329,7 @@ public class MainActivity extends AppCompatActivity {
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
 
                 ByteArrayOutputStream baos = new ByteArrayOutputStream(bw * bh / 8);
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 86, baos);
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, baos);
                 jpegBytes = baos.toByteArray();
             } finally {
                 if (page != null) {
@@ -379,7 +378,7 @@ public class MainActivity extends AppCompatActivity {
         int reqW = 1080;
         try { pageIdx = Integer.parseInt(pageStr); } catch (Exception ignored) {}
         try { reqW = Integer.parseInt(wStr); } catch (Exception ignored) {}
-        reqW = Math.max(200, Math.min(1600, reqW));
+        reqW = Math.max(200, Math.min(2160, reqW));
 
         try {
             byte[] jpegBytes = renderPdfPageToJpeg(uriStr, pageIdx, reqW);

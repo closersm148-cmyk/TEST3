@@ -181,22 +181,11 @@
       animation: gentleFloat 4.2s ease-in-out infinite;
     }
 
-    /* Smooth 60fps GPU compositing & pinch-to-zoom optimizations for Android WebView */
-    #canvasWrapper {
-      transform-origin: center top;
-      will-change: transform;
-      backface-visibility: hidden;
-      -webkit-backface-visibility: hidden;
-      touch-action: pan-y;
-    }
+    /* Ringankan beban shader di WebView agar scroll & zoom standar tetap enteng */
     #controlsBar, #speedPopover, #jumpPagePopover, #toast {
       -webkit-backdrop-filter: none !important;
       backdrop-filter: none !important;
       background: rgba(6, 16, 30, 0.92) !important;
-    }
-    #viewport {
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior: contain;
     }
   </style>
 </head>
@@ -896,7 +885,7 @@
           p.url = url;
           await displayImageUrl(p, url, sessionId, true);
         } else if (p.kind === 'nativePdf' && p.uri) {
-          const reqW = Math.min(1400, Math.max(800, Math.round((window.innerWidth || 400) * Math.min(2, window.devicePixelRatio || 1.5))));
+          const reqW = Math.min(1920, Math.max(1080, Math.round((window.innerWidth || 400) * Math.min(3, window.devicePixelRatio || 2.5))));
           const pageUrl = `https://appassets.androidplatform.net/native-pdf-page?uri=${encodeURIComponent(p.uri)}&page=${p.pageNum - 1}&w=${reqW}`;
           const res = await fetch(pageUrl);
           if (!res.ok) throw new Error(`Gagal merender halaman PDF ${p.pageNum}`);
@@ -2384,172 +2373,6 @@
     }
     if (window.lucide) lucide.createIcons();
 
-    // =========================================================================
-    // 10. SMOOTH 60FPS GPU PINCH-TO-ZOOM + DOUBLE-TAP + PAN (ANDROID WEBVIEW)
-    // =========================================================================
-    (function initSmoothGpuZoom() {
-      const vp = document.getElementById('viewport');
-      const cw = document.getElementById('canvasWrapper');
-      if (!vp || !cw) return;
-
-      const MIN_Z = 1.0;
-      const MAX_Z = 3.5;
-      let zoom = 1.0;
-      let panX = 0.0;
-      let rafPending = false;
-      let isPinching = false;
-      let isPanning = false;
-      let startDist = 0;
-      let startZoom = 1.0;
-      let startMidX = 0;
-      let startMidY = 0;
-      let startPanX = 0;
-      let startScrollTop = 0;
-      let lastTapTime = 0;
-      let lastTapX = 0;
-      let lastTapY = 0;
-      let panStartX = 0;
-      let panStartY = 0;
-
-      function getClampPanX(z) {
-        if (z <= 1.001) return 0;
-        const baseW = cw.offsetWidth || vp.clientWidth;
-        const maxOver = Math.max(0, (baseW * z - vp.clientWidth) * 0.5 + 16);
-        return maxOver;
-      }
-
-      function applyTransform(animate) {
-        const clampedMax = getClampPanX(zoom);
-        if (panX > clampedMax) panX = clampedMax;
-        if (panX < -clampedMax) panX = -clampedMax;
-        if (zoom <= 1.001) {
-          zoom = 1.0;
-          panX = 0;
-        }
-        cw.style.transition = animate ? 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
-        if (zoom === 1.0 && panX === 0) {
-          cw.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
-          cw.style.touchAction = 'pan-y';
-        } else {
-          cw.style.transform = `translate3d(${panX.toFixed(1)}px, 0px, 0px) scale(${zoom.toFixed(3)})`;
-          cw.style.touchAction = 'pan-y';
-        }
-      }
-
-      function scheduleApply() {
-        if (rafPending) return;
-        rafPending = true;
-        requestAnimationFrame(() => {
-          rafPending = false;
-          applyTransform(false);
-        });
-      }
-
-      function touchDist(t1, t2) {
-        const dx = t1.clientX - t2.clientX;
-        const dy = t1.clientY - t2.clientY;
-        return Math.hypot(dx, dy);
-      }
-
-      function isReaderActive() {
-        return !cw.classList.contains('hidden');
-      }
-
-      vp.addEventListener('touchstart', (e) => {
-        if (!isReaderActive()) return;
-        if (e.touches.length === 2) {
-          isPinching = true;
-          isPanning = false;
-          startDist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
-          startZoom = zoom;
-          startMidX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
-          startMidY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
-          startPanX = panX;
-          startScrollTop = vp.scrollTop;
-          cw.style.transition = 'none';
-          return;
-        }
-        if (e.touches.length === 1) {
-          const t = e.touches[0];
-          const now = Date.now();
-          if (now - lastTapTime < 260 && Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) < 36) {
-            // Double tap zoom toggle
-            lastTapTime = 0;
-            if (zoom > 1.05) {
-              const ratio = 1.0 / zoom;
-              zoom = 1.0;
-              panX = 0;
-              vp.scrollTop = Math.max(0, vp.scrollTop * ratio);
-            } else {
-              const targetZ = 2.0;
-              const vpRect = vp.getBoundingClientRect();
-              const anchorY = (t.clientY - vpRect.top) + vp.scrollTop;
-              const deltaScroll = anchorY * (targetZ - 1.0);
-              const centerShiftX = (vpRect.left + vpRect.width * 0.5) - t.clientX;
-              zoom = targetZ;
-              panX = centerShiftX * 0.8;
-              vp.scrollTop = Math.max(0, vp.scrollTop + deltaScroll * 0.35);
-            }
-            applyTransform(true);
-            return;
-          }
-          lastTapTime = now;
-          lastTapX = t.clientX;
-          lastTapY = t.clientY;
-          if (zoom > 1.02) {
-            isPanning = true;
-            panStartX = t.clientX;
-            panStartY = t.clientY;
-            startPanX = panX;
-          }
-        }
-      }, { passive: true });
-
-      vp.addEventListener('touchmove', (e) => {
-        if (!isReaderActive()) return;
-        if (isPinching && e.touches.length === 2) {
-          e.preventDefault();
-          const dist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
-          const nextZ = Math.max(MIN_Z, Math.min(MAX_Z, startZoom * (dist / startDist)));
-          const midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
-          const midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
-
-          const vpRect = vp.getBoundingClientRect();
-          const relY = midY - vpRect.top;
-          const contentY = startScrollTop + relY;
-          const ratio = nextZ / Math.max(0.01, startZoom);
-
-          zoom = nextZ;
-          panX = startPanX + (midX - startMidX);
-          vp.scrollTop = Math.max(0, contentY * ratio - relY);
-          scheduleApply();
-          return;
-        }
-        if (isPanning && e.touches.length === 1 && zoom > 1.02) {
-          const t = e.touches[0];
-          const dx = t.clientX - panStartX;
-          const dy = t.clientY - panStartY;
-          if (Math.abs(dx) > Math.abs(dy) * 0.65) {
-            panX = startPanX + dx;
-            scheduleApply();
-          }
-        }
-      }, { passive: false });
-
-      function endTouch(e) {
-        if (e.touches.length < 2) isPinching = false;
-        if (e.touches.length === 0) {
-          isPanning = false;
-          if (zoom < 1.04) {
-            zoom = 1.0;
-            panX = 0;
-            applyTransform(true);
-          }
-        }
-      }
-      vp.addEventListener('touchend', endTouch, { passive: true });
-      vp.addEventListener('touchcancel', endTouch, { passive: true });
-    })();
   </script>
 </body>
 </html>
