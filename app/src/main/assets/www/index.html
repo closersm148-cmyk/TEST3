@@ -457,7 +457,7 @@
     </button>
 
     <button id="btnCheckUpdate" type="button" aria-label="Update Aplikasi"
-      class="hidden inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
+      class="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
       title="Update Aplikasi dari GitHub">
       <i data-lucide="refresh-cw" class="w-4 h-4"></i>
     </button>
@@ -2256,9 +2256,8 @@
       showToast('Semua riwayat Library telah dihapus.', 'info');
     });
 
-    // Live Update button (hanya tampil di APK dengan jembatan update)
-    if (HAS_NATIVE_UPDATE && el.btnCheckUpdate) {
-      el.btnCheckUpdate.classList.remove('hidden');
+    // Live Update button (selalu tampil di bar bawah)
+    if (el.btnCheckUpdate) {
       let updating = false;
       window.__onNativeUpdateResult = function(ok, message) {
         updating = false;
@@ -2273,6 +2272,11 @@
         }
       };
       el.btnCheckUpdate.addEventListener('click', () => {
+        if (!HAS_NATIVE_UPDATE) {
+          flashButtonYellow(el.btnCheckUpdate, 650);
+          showToast('Update otomatis aktif di APK terbaru (pastikan MainActivity.java sudah diperbarui).', 'info');
+          return;
+        }
         if (updating) return;
         updating = true;
         el.btnCheckUpdate.className = ICON_BTN_YELLOW;
