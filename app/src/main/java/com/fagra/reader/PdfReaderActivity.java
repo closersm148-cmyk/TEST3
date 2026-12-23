@@ -16,7 +16,10 @@ import android.text.InputType;
 import android.util.DisplayMetrics;
 import android.util.LruCache;
 import android.util.TypedValue;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -72,6 +75,14 @@ public class PdfReaderActivity extends AppCompatActivity {
 
     private int currentPage = 1;
     private String pdfUriStr;
+
+    // Pinch-to-zoom & double-tap zoom state
+    private float zoomScale = 1.0f;
+    private float transX = 0f;
+    private float lastTouchX = 0f;
+    private boolean isDraggingPan = false;
+    private ScaleGestureDetector scaleDetector;
+    private GestureDetector gestureDetector;
 
     // Auto scroll state (dp/detik)
     private boolean autoScrollActive = false;
@@ -145,6 +156,55 @@ public class PdfReaderActivity extends AppCompatActivity {
                 updateCurrentPage();
                 prefetchAhead(dy >= 0);
             }
+        });
+
+        scaleDetector = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScale(@NonNull ScaleGestureDetector detector) {
+                float next = zoomScale * detector.getScaleFactor();
+                zoomScale = Math.max(1.0f, Math.min(3.5f, next));
+                applyZoomAndPan();
+                return true;
+            }
+        });
+
+        gestureDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDoubleTap(@NonNull MotionEvent e) {
+                if (zoomScale > 1.05f) {
+                    zoomScale = 1.0f;
+                    transX = 0f;
+                } else {
+                    zoomScale = 2.0f;
+                }
+                applyZoomAndPan();
+                return true;
+            }
+        });
+
+        recyclerView.setOnTouchListener((v, event) -> {
+            scaleDetector.onTouchEvent(event);
+            gestureDetector.onTouchEvent(event);
+
+            int action = event.getActionMasked();
+            if (zoomScale > 1.02f && event.getPointerCount() == 1 && !scaleDetector.isInProgress()) {
+                if (action == MotionEvent.ACTION_DOWN) {
+                    lastTouchX = event.getRawX();
+                    isDraggingPan = true;
+                } else if (action == MotionEvent.ACTION_MOVE && isDraggingPan) {
+                    float dx = event.getRawX() - lastTouchX;
+                    lastTouchX = event.getRawX();
+                    transX += dx;
+                    applyZoomAndPan();
+                } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    isDraggingPan = false;
+                }
+            } else {
+                isDraggingPan = false;
+            }
+
+            // Saat mencubit 2 jari, hentikan sementara scroll agar zoom terasa halus
+            return scaleDetector.isInProgress();
         });
 
         root.addView(recyclerView, new FrameLayout.LayoutParams(
@@ -424,6 +484,21 @@ public class PdfReaderActivity extends AppCompatActivity {
                 });
             }
         }
+    }
+
+    private void applyZoomAndPan() {
+        if (recyclerView == null) return;
+        float w = recyclerView.getWidth();
+        float maxPanX = Math.max(0f, (w * (zoomScale - 1.0f)) / 2.0f);
+        if (zoomScale <= 1.01f) {
+            zoomScale = 1.0f;
+            transX = 0f;
+        } else {
+            transX = Math.max(-maxPanX, Math.min(maxPanX, transX));
+        }
+        recyclerView.setScaleX(zoomScale);
+        recyclerView.setScaleY(zoomScale);
+        recyclerView.setTranslationX(transX);
     }
 
     private void finishWithResult() {
