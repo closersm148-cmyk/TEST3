@@ -1648,6 +1648,7 @@
     // =========================================================================
     const HAS_NATIVE_BRIDGE = Boolean(window.FaGraNative && typeof window.FaGraNative.openFilePicker === 'function');
     const HAS_NATIVE_PDF = Boolean(window.FaGraNative && typeof window.FaGraNative.getPdfInfo === 'function');
+    const HAS_NATIVE_PDF_ACTIVITY = Boolean(window.FaGraNative && typeof window.FaGraNative.openNativePdf === 'function');
     const HAS_NATIVE_UPDATE = Boolean(window.FaGraNative && typeof window.FaGraNative.updateFromGitHub === 'function');
     const HAS_FSA_PICKER = typeof window.showOpenFilePicker === 'function';
     const LIB_DB_NAME = 'fagra_reader_library_v1';
@@ -1703,6 +1704,57 @@
         it.mime === 'application/pdf' || /\.pdf$/i.test(it.name)
       );
       if (pdfNative) {
+        if (HAS_NATIVE_PDF_ACTIVITY && HAS_NATIVE_PDF) {
+          try {
+            const infoRaw = window.FaGraNative.getPdfInfo(pdfNative.uri);
+            const info = JSON.parse(infoRaw || '{}');
+            const total = Number(info.pageCount) || 0;
+            if (total > 0) {
+              const key = buildLibraryKey(pdfNative.name, total, pdfNative.size || 0);
+              const existing = await getLibraryItem(key);
+              const pending = state.pendingResume;
+              let startPage = 1;
+              if (pending && pending.key === key && pending.lastPage > 1 && pending.lastPage <= total) {
+                startPage = pending.lastPage;
+              } else if (existing && existing.lastPage > 1 && existing.lastPage <= total) {
+                startPage = existing.lastPage;
+              }
+              state.pendingResume = null;
+              let coverDataUrl = existing?.coverDataUrl || null;
+              if (!coverDataUrl) {
+                try {
+                  const covRes = await fetch(`https://appassets.androidplatform.net/native-pdf-page?uri=${encodeURIComponent(pdfNative.uri)}&page=0&w=240`);
+                  if (covRes.ok) {
+                    const covBlob = await covRes.blob();
+                    coverDataUrl = await new Promise((resolve) => {
+                      const fr = new FileReader();
+                      fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : null);
+                      fr.onerror = () => resolve(null);
+                      fr.readAsDataURL(covBlob);
+                    });
+                  }
+                } catch {}
+              }
+              state.lastNativePdfKey = key;
+              await upsertLibraryItem({
+                key,
+                name: pdfNative.name,
+                kindLabel: 'PDF',
+                totalPages: total,
+                lastPage: startPage,
+                size: pdfNative.size || 0,
+                coverDataUrl: coverDataUrl || null,
+                fileHandles: null,
+                nativeRefs: [pdfNative],
+                updatedAt: Date.now()
+              });
+              window.FaGraNative.openNativePdf(pdfNative.uri, pdfNative.name, startPage);
+              return;
+            }
+          } catch (actErr) {
+            console.warn('Gagal membuka PdfReaderActivity native, fallback:', actErr);
+          }
+        }
         if (HAS_NATIVE_PDF) {
           try {
             const infoRaw = window.FaGraNative.getPdfInfo(pdfNative.uri);
@@ -1781,6 +1833,24 @@
       } catch (err) {
         console.error('Native picker error:', err);
         showToast(`Gagal membuka file: ${err.message || 'File tidak dapat diakses.'}`, 'error');
+      }
+    };
+
+    window.__onNativePdfClosed = async function(uriStr, lastPageNum) {
+      try {
+        const key = state.lastNativePdfKey;
+        const pageNum = Number(lastPageNum) || 1;
+        if (!key) return;
+        const existing = await getLibraryItem(key);
+        if (!existing) return;
+        const clamped = Math.max(1, Math.min(Number(existing.totalPages) || 1, pageNum));
+        await upsertLibraryItem({
+          ...existing,
+          lastPage: clamped,
+          updatedAt: Date.now()
+        });
+      } catch (err) {
+        console.warn('Gagal menyimpan halaman terakhir PDF native:', err);
       }
     };
 

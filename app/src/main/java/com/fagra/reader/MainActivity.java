@@ -60,6 +60,7 @@ public class MainActivity extends AppCompatActivity {
 
     private ActivityResultLauncher<Intent> nativePickerLauncher;
     private ActivityResultLauncher<Intent> webChooserLauncher;
+    private ActivityResultLauncher<Intent> nativePdfLauncher;
 
     // Cache PdfRenderer native agar membuka & geser halaman PDF secepat Adobe PDF
     private final Object pdfLock = new Object();
@@ -128,6 +129,21 @@ public class MainActivity extends AppCompatActivity {
                     }
                     fallbackFileCallback.onReceiveValue(out);
                     fallbackFileCallback = null;
+                }
+        );
+
+        nativePdfLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                        String u = result.getData().getStringExtra(PdfReaderActivity.EXTRA_URI);
+                        int lp = result.getData().getIntExtra(PdfReaderActivity.RESULT_LAST_PAGE, 1);
+                        final String qUri = JSONObject.quote(u == null ? "" : u);
+                        webView.post(() -> webView.evaluateJavascript(
+                                "window.__onNativePdfClosed && window.__onNativePdfClosed(" + qUri + ", " + lp + ");",
+                                null
+                        ));
+                    }
                 }
         );
 
@@ -477,6 +493,17 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             return obj.toString();
+        }
+
+        @JavascriptInterface
+        public void openNativePdf(String uriStr, String title, int startPage) {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(MainActivity.this, PdfReaderActivity.class);
+                intent.putExtra(PdfReaderActivity.EXTRA_URI, uriStr);
+                intent.putExtra(PdfReaderActivity.EXTRA_TITLE, title);
+                intent.putExtra(PdfReaderActivity.EXTRA_START_PAGE, startPage);
+                nativePdfLauncher.launch(intent);
+            });
         }
 
         @JavascriptInterface
