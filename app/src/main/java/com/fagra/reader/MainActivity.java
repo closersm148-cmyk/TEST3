@@ -170,6 +170,10 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        // Aktifkan pinch-to-zoom 2 jari bawaan WebView tanpa tombol +/- melayang
+        settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
 
         webView.addJavascriptInterface(new FaGraBridge(), "FaGraNative");
 
