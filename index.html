@@ -180,6 +180,24 @@
     .animate-star {
       animation: gentleFloat 4.2s ease-in-out infinite;
     }
+
+    /* Smooth 60fps GPU compositing & pinch-to-zoom optimizations for Android WebView */
+    #canvasWrapper {
+      transform-origin: center top;
+      will-change: transform;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      touch-action: pan-y;
+    }
+    #controlsBar, #speedPopover, #jumpPagePopover, #toast {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+      background: rgba(6, 16, 30, 0.92) !important;
+    }
+    #viewport {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
   </style>
 </head>
 <body class="h-[100dvh] overflow-hidden flex flex-col bg-[#07111f] text-sky-50 select-none relative">
@@ -285,7 +303,7 @@
         </div>
 
         <!-- Manga Pages Container (Celestial Cathedral Frame) -->
-        <div id="canvasWrapper" class="manga-frame hidden relative mx-auto rounded-md bg-[#081322] origin-top-left cursor-default transition-transform duration-200 ease-out">
+        <div id="canvasWrapper" class="manga-frame hidden relative mx-auto rounded-md bg-[#081322] origin-top-left cursor-default">
           <svg class="frame-crest frame-crest-top" viewBox="0 0 280 40" fill="none">
             <!-- Twin intertwining sword-vine ribbons meeting at center hilt -->
             <path d="M12 26C44 26 62 14 88 20C106 24 122 14 140 16C158 14 174 24 192 20C218 14 236 26 268 26" stroke="#ffd97d" stroke-width="2.2" stroke-linecap="round"/>
@@ -382,7 +400,7 @@
 
   <!-- Floating Bottom-Center Control Bar (Celestial Glass Pill) -->
   <div id="floatingControlBar"
-    class="glass-bar fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-2xl backdrop-blur-xl">
+    class="glass-bar fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-2xl">
     <button id="btnAutoScroll" type="button" aria-pressed="false" aria-label="Auto Scroll"
       class="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
       title="Auto Scroll (Mulai/Berhenti)">
@@ -391,30 +409,40 @@
 
     <div class="w-px h-5 bg-sky-200/20"></div>
 
-    <button id="btnSpeedSlow" type="button" data-speed="slow" aria-pressed="false" aria-label="Kecepatan Lambat"
-      class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
-      title="Lambat">
-      <i data-lucide="snail" class="w-4 h-4"></i>
-    </button>
+    <div id="speedControlWrap" class="relative flex items-center">
+      <button id="btnSpeedToggle" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Kecepatan Scroll"
+        class="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
+        title="Kecepatan: Sedang (ketuk untuk ubah)">
+        <i data-lucide="person-standing" class="w-4 h-4"></i>
+      </button>
 
-    <button id="btnSpeedMedium" type="button" data-speed="medium" aria-pressed="true" aria-label="Kecepatan Sedang"
-      class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#ffd97d]/20 hover:bg-[#ffd97d]/30 text-[#ffe89e] border border-[#ffd97d]/75 shadow-[0_0_12px_rgba(255,217,125,0.35)] transition cursor-pointer"
-      title="Sedang">
-      <i data-lucide="person-standing" class="w-4 h-4"></i>
-    </button>
+      <div id="speedPopover" class="glass-bar hidden absolute bottom-full mb-2.5 left-1/2 -translate-x-1/2 items-center gap-1.5 px-2 py-1.5 rounded-xl shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
+        <button id="btnSpeedSlow" type="button" data-speed="slow" aria-pressed="false" aria-label="Kecepatan Lambat"
+          class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
+          title="Lambat">
+          <i data-lucide="snail" class="w-4 h-4"></i>
+        </button>
 
-    <button id="btnSpeedFast" type="button" data-speed="fast" aria-pressed="false" aria-label="Kecepatan Cepat"
-      class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
-      title="Cepat">
-      <i data-lucide="zap" class="w-4 h-4"></i>
-    </button>
+        <button id="btnSpeedMedium" type="button" data-speed="medium" aria-pressed="true" aria-label="Kecepatan Sedang"
+          class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#ffd97d]/20 hover:bg-[#ffd97d]/30 text-[#ffe89e] border border-[#ffd97d]/75 shadow-[0_0_12px_rgba(255,217,125,0.35)] transition cursor-pointer"
+          title="Sedang">
+          <i data-lucide="person-standing" class="w-4 h-4"></i>
+        </button>
+
+        <button id="btnSpeedFast" type="button" data-speed="fast" aria-pressed="false" aria-label="Kecepatan Cepat"
+          class="speed-btn inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
+          title="Cepat">
+          <i data-lucide="zap" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
 
     <div id="pageIndicatorWrap" class="flex items-center gap-1.5 relative">
       <div class="w-px h-5 bg-sky-200/20"></div>
       <button id="pageIndicator" type="button"
         class="px-2.5 py-1 rounded-lg bg-[#081526]/90 hover:bg-[#102847] border border-[#ffd97d]/40 hover:border-[#ffd97d]/75 text-[11px] sm:text-xs font-mono text-[#fff1bd] whitespace-nowrap shadow-[inset_0_1px_0_rgba(245,225,181,0.12)] transition cursor-pointer"
         title="Ketuk untuk lompat ke halaman">0/0</button>
-      <form id="jumpPagePopover" class="glass-bar hidden absolute bottom-full mb-2.5 right-0 items-center gap-1.5 px-2.5 py-2 rounded-xl backdrop-blur-xl">
+      <form id="jumpPagePopover" class="glass-bar hidden absolute bottom-full mb-2.5 right-0 items-center gap-1.5 px-2.5 py-2 rounded-xl">
         <input id="jumpPageInput" type="number" min="1" max="1" inputmode="numeric"
           class="w-16 bg-[#071322] border border-sky-300/25 focus:border-[#ffd97d] rounded-lg px-2 py-1 text-xs font-mono text-[#fff1bd] text-center focus:outline-none"
           placeholder="Hal" aria-label="Nomor halaman tujuan" />
@@ -447,7 +475,7 @@
     </button>
 
     <button id="btnCheckUpdate" type="button" aria-label="Update Aplikasi"
-      class="hidden inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
+      class="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#0d2038]/80 hover:bg-[#143052]/90 text-sky-300 border border-sky-400/35 hover:border-sky-300/65 transition cursor-pointer"
       title="Update Aplikasi dari GitHub">
       <i data-lucide="refresh-cw" class="w-4 h-4"></i>
     </button>
@@ -530,7 +558,7 @@
   </div>
 
   <!-- Toast Notification -->
-  <div id="toast" class="glass-bar fixed top-4 right-4 z-50 hidden max-w-sm text-sky-50 px-4 py-2.5 rounded-xl backdrop-blur-xl text-xs flex items-center gap-2.5">
+  <div id="toast" class="glass-bar fixed top-4 right-4 z-50 hidden max-w-sm text-sky-50 px-4 py-2.5 rounded-xl text-xs flex items-center gap-2.5">
     <i id="toastIcon" data-lucide="info" class="w-4 h-4 text-sky-300 shrink-0"></i>
     <span id="toastMsg"></span>
   </div>
@@ -579,6 +607,9 @@
       btnClearLibrary: document.getElementById('btnClearLibrary'),
       libraryEmpty: document.getElementById('libraryEmpty'),
       libraryGrid: document.getElementById('libraryGrid'),
+      speedControlWrap: document.getElementById('speedControlWrap'),
+      btnSpeedToggle: document.getElementById('btnSpeedToggle'),
+      speedPopover: document.getElementById('speedPopover'),
       btnSpeedSlow: document.getElementById('btnSpeedSlow'),
       btnSpeedMedium: document.getElementById('btnSpeedMedium'),
       btnSpeedFast: document.getElementById('btnSpeedFast'),
@@ -1339,6 +1370,7 @@
     }
 
     function openJumpPagePopover() {
+      closeSpeedPopover();
       if (!state.image || !state.pages.length) {
         showToast('Upload file terlebih dahulu.', 'info');
         return;
@@ -1452,6 +1484,16 @@
       el.btnAutoScroll.className = autoScroll.active ? ICON_BTN_YELLOW : ICON_BTN_BLUE;
       el.btnAutoScroll.innerHTML = `<i id="autoScrollIcon" data-lucide="${autoScroll.active ? 'pause' : 'play'}" class="w-4 h-4"></i>`;
 
+      const speedIcons = { slow: 'snail', medium: 'person-standing', fast: 'zap' };
+      const speedLabels = { slow: 'Lambat', medium: 'Sedang', fast: 'Cepat' };
+      if (el.btnSpeedToggle) {
+        const popoverOpen = el.speedPopover && !el.speedPopover.classList.contains('hidden');
+        el.btnSpeedToggle.className = popoverOpen ? ICON_BTN_YELLOW : ICON_BTN_BLUE;
+        el.btnSpeedToggle.setAttribute('aria-expanded', String(popoverOpen));
+        el.btnSpeedToggle.setAttribute('title', `Kecepatan: ${speedLabels[autoScroll.speed] || 'Sedang'} (ketuk untuk ubah)`);
+        el.btnSpeedToggle.innerHTML = `<i data-lucide="${speedIcons[autoScroll.speed] || 'person-standing'}" class="w-4 h-4"></i>`;
+      }
+
       [
         { btn: el.btnSpeedSlow, key: 'slow' },
         { btn: el.btnSpeedMedium, key: 'medium' },
@@ -1537,14 +1579,60 @@
       else startAutoScroll();
     });
 
+    function closeSpeedPopover() {
+      if (!el.speedPopover) return;
+      el.speedPopover.classList.add('hidden');
+      el.speedPopover.classList.remove('flex');
+      if (el.btnSpeedToggle) {
+        el.btnSpeedToggle.className = ICON_BTN_BLUE;
+        el.btnSpeedToggle.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    function openSpeedPopover() {
+      if (!el.speedPopover) return;
+      closeJumpPagePopover();
+      el.speedPopover.classList.remove('hidden');
+      el.speedPopover.classList.add('flex');
+      if (el.btnSpeedToggle) {
+        el.btnSpeedToggle.className = ICON_BTN_YELLOW;
+        el.btnSpeedToggle.setAttribute('aria-expanded', 'true');
+      }
+    }
+
+    if (el.btnSpeedToggle) {
+      el.btnSpeedToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (el.speedPopover.classList.contains('hidden')) openSpeedPopover();
+        else closeSpeedPopover();
+      });
+    }
+
+    if (el.speedPopover) {
+      el.speedPopover.addEventListener('click', (e) => e.stopPropagation());
+    }
+
     [el.btnSpeedSlow, el.btnSpeedMedium, el.btnSpeedFast].forEach((btn) => {
       btn.addEventListener('click', () => {
         autoScroll.speed = btn.dataset.speed;
         autoScroll.carry = 0;
+        closeSpeedPopover();
         updateAutoScrollUI();
         const labels = { slow: 'Lambat', medium: 'Sedang', fast: 'Cepat' };
         showToast(`Kecepatan scroll: ${labels[autoScroll.speed]}`, 'info');
       });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (el.speedPopover && !el.speedPopover.classList.contains('hidden') && !el.speedControlWrap.contains(e.target)) {
+        closeSpeedPopover();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && el.speedPopover && !el.speedPopover.classList.contains('hidden')) {
+        closeSpeedPopover();
+      }
     });
 
     // =========================================================================
@@ -1578,6 +1666,7 @@
     // =========================================================================
     const HAS_NATIVE_BRIDGE = Boolean(window.FaGraNative && typeof window.FaGraNative.openFilePicker === 'function');
     const HAS_NATIVE_PDF = Boolean(window.FaGraNative && typeof window.FaGraNative.getPdfInfo === 'function');
+    const HAS_NATIVE_PDF_ACTIVITY = Boolean(window.FaGraNative && typeof window.FaGraNative.openNativePdf === 'function');
     const HAS_NATIVE_UPDATE = Boolean(window.FaGraNative && typeof window.FaGraNative.updateFromGitHub === 'function');
     const HAS_FSA_PICKER = typeof window.showOpenFilePicker === 'function';
     const LIB_DB_NAME = 'fagra_reader_library_v1';
@@ -1633,6 +1722,57 @@
         it.mime === 'application/pdf' || /\.pdf$/i.test(it.name)
       );
       if (pdfNative) {
+        if (HAS_NATIVE_PDF_ACTIVITY && HAS_NATIVE_PDF) {
+          try {
+            const infoRaw = window.FaGraNative.getPdfInfo(pdfNative.uri);
+            const info = JSON.parse(infoRaw || '{}');
+            const total = Number(info.pageCount) || 0;
+            if (total > 0) {
+              const key = buildLibraryKey(pdfNative.name, total, pdfNative.size || 0);
+              const existing = await getLibraryItem(key);
+              const pending = state.pendingResume;
+              let startPage = 1;
+              if (pending && pending.key === key && pending.lastPage > 1 && pending.lastPage <= total) {
+                startPage = pending.lastPage;
+              } else if (existing && existing.lastPage > 1 && existing.lastPage <= total) {
+                startPage = existing.lastPage;
+              }
+              state.pendingResume = null;
+              let coverDataUrl = existing?.coverDataUrl || null;
+              if (!coverDataUrl) {
+                try {
+                  const covRes = await fetch(`https://appassets.androidplatform.net/native-pdf-page?uri=${encodeURIComponent(pdfNative.uri)}&page=0&w=240`);
+                  if (covRes.ok) {
+                    const covBlob = await covRes.blob();
+                    coverDataUrl = await new Promise((resolve) => {
+                      const fr = new FileReader();
+                      fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : null);
+                      fr.onerror = () => resolve(null);
+                      fr.readAsDataURL(covBlob);
+                    });
+                  }
+                } catch {}
+              }
+              state.lastNativePdfKey = key;
+              await upsertLibraryItem({
+                key,
+                name: pdfNative.name,
+                kindLabel: 'PDF',
+                totalPages: total,
+                lastPage: startPage,
+                size: pdfNative.size || 0,
+                coverDataUrl: coverDataUrl || null,
+                fileHandles: null,
+                nativeRefs: [pdfNative],
+                updatedAt: Date.now()
+              });
+              window.FaGraNative.openNativePdf(pdfNative.uri, pdfNative.name, startPage);
+              return;
+            }
+          } catch (actErr) {
+            console.warn('Gagal membuka PdfReaderActivity native, fallback:', actErr);
+          }
+        }
         if (HAS_NATIVE_PDF) {
           try {
             const infoRaw = window.FaGraNative.getPdfInfo(pdfNative.uri);
@@ -1711,6 +1851,24 @@
       } catch (err) {
         console.error('Native picker error:', err);
         showToast(`Gagal membuka file: ${err.message || 'File tidak dapat diakses.'}`, 'error');
+      }
+    };
+
+    window.__onNativePdfClosed = async function(uriStr, lastPageNum) {
+      try {
+        const key = state.lastNativePdfKey;
+        const pageNum = Number(lastPageNum) || 1;
+        if (!key) return;
+        const existing = await getLibraryItem(key);
+        if (!existing) return;
+        const clamped = Math.max(1, Math.min(Number(existing.totalPages) || 1, pageNum));
+        await upsertLibraryItem({
+          ...existing,
+          lastPage: clamped,
+          updatedAt: Date.now()
+        });
+      } catch (err) {
+        console.warn('Gagal menyimpan halaman terakhir PDF native:', err);
       }
     };
 
@@ -2186,9 +2344,8 @@
       showToast('Semua riwayat Library telah dihapus.', 'info');
     });
 
-    // Live Update button (hanya tampil di APK dengan jembatan update)
-    if (HAS_NATIVE_UPDATE && el.btnCheckUpdate) {
-      el.btnCheckUpdate.classList.remove('hidden');
+    // Live Update button (selalu tampil di bar bawah)
+    if (el.btnCheckUpdate) {
       let updating = false;
       window.__onNativeUpdateResult = function(ok, message) {
         updating = false;
@@ -2203,6 +2360,11 @@
         }
       };
       el.btnCheckUpdate.addEventListener('click', () => {
+        if (!HAS_NATIVE_UPDATE) {
+          flashButtonYellow(el.btnCheckUpdate, 650);
+          showToast('Update otomatis aktif di APK terbaru (pastikan MainActivity.java sudah diperbarui).', 'info');
+          return;
+        }
         if (updating) return;
         updating = true;
         el.btnCheckUpdate.className = ICON_BTN_YELLOW;
@@ -2221,6 +2383,173 @@
       });
     }
     if (window.lucide) lucide.createIcons();
+
+    // =========================================================================
+    // 10. SMOOTH 60FPS GPU PINCH-TO-ZOOM + DOUBLE-TAP + PAN (ANDROID WEBVIEW)
+    // =========================================================================
+    (function initSmoothGpuZoom() {
+      const vp = document.getElementById('viewport');
+      const cw = document.getElementById('canvasWrapper');
+      if (!vp || !cw) return;
+
+      const MIN_Z = 1.0;
+      const MAX_Z = 3.5;
+      let zoom = 1.0;
+      let panX = 0.0;
+      let rafPending = false;
+      let isPinching = false;
+      let isPanning = false;
+      let startDist = 0;
+      let startZoom = 1.0;
+      let startMidX = 0;
+      let startMidY = 0;
+      let startPanX = 0;
+      let startScrollTop = 0;
+      let lastTapTime = 0;
+      let lastTapX = 0;
+      let lastTapY = 0;
+      let panStartX = 0;
+      let panStartY = 0;
+
+      function getClampPanX(z) {
+        if (z <= 1.001) return 0;
+        const baseW = cw.offsetWidth || vp.clientWidth;
+        const maxOver = Math.max(0, (baseW * z - vp.clientWidth) * 0.5 + 16);
+        return maxOver;
+      }
+
+      function applyTransform(animate) {
+        const clampedMax = getClampPanX(zoom);
+        if (panX > clampedMax) panX = clampedMax;
+        if (panX < -clampedMax) panX = -clampedMax;
+        if (zoom <= 1.001) {
+          zoom = 1.0;
+          panX = 0;
+        }
+        cw.style.transition = animate ? 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+        if (zoom === 1.0 && panX === 0) {
+          cw.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
+          cw.style.touchAction = 'pan-y';
+        } else {
+          cw.style.transform = `translate3d(${panX.toFixed(1)}px, 0px, 0px) scale(${zoom.toFixed(3)})`;
+          cw.style.touchAction = 'pan-y';
+        }
+      }
+
+      function scheduleApply() {
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(() => {
+          rafPending = false;
+          applyTransform(false);
+        });
+      }
+
+      function touchDist(t1, t2) {
+        const dx = t1.clientX - t2.clientX;
+        const dy = t1.clientY - t2.clientY;
+        return Math.hypot(dx, dy);
+      }
+
+      function isReaderActive() {
+        return !cw.classList.contains('hidden');
+      }
+
+      vp.addEventListener('touchstart', (e) => {
+        if (!isReaderActive()) return;
+        if (e.touches.length === 2) {
+          isPinching = true;
+          isPanning = false;
+          startDist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+          startZoom = zoom;
+          startMidX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+          startMidY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+          startPanX = panX;
+          startScrollTop = vp.scrollTop;
+          cw.style.transition = 'none';
+          return;
+        }
+        if (e.touches.length === 1) {
+          const t = e.touches[0];
+          const now = Date.now();
+          if (now - lastTapTime < 260 && Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) < 36) {
+            // Double tap zoom toggle
+            lastTapTime = 0;
+            if (zoom > 1.05) {
+              const ratio = 1.0 / zoom;
+              zoom = 1.0;
+              panX = 0;
+              vp.scrollTop = Math.max(0, vp.scrollTop * ratio);
+            } else {
+              const targetZ = 2.0;
+              const vpRect = vp.getBoundingClientRect();
+              const anchorY = (t.clientY - vpRect.top) + vp.scrollTop;
+              const deltaScroll = anchorY * (targetZ - 1.0);
+              const centerShiftX = (vpRect.left + vpRect.width * 0.5) - t.clientX;
+              zoom = targetZ;
+              panX = centerShiftX * 0.8;
+              vp.scrollTop = Math.max(0, vp.scrollTop + deltaScroll * 0.35);
+            }
+            applyTransform(true);
+            return;
+          }
+          lastTapTime = now;
+          lastTapX = t.clientX;
+          lastTapY = t.clientY;
+          if (zoom > 1.02) {
+            isPanning = true;
+            panStartX = t.clientX;
+            panStartY = t.clientY;
+            startPanX = panX;
+          }
+        }
+      }, { passive: true });
+
+      vp.addEventListener('touchmove', (e) => {
+        if (!isReaderActive()) return;
+        if (isPinching && e.touches.length === 2) {
+          e.preventDefault();
+          const dist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+          const nextZ = Math.max(MIN_Z, Math.min(MAX_Z, startZoom * (dist / startDist)));
+          const midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+          const midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+
+          const vpRect = vp.getBoundingClientRect();
+          const relY = midY - vpRect.top;
+          const contentY = startScrollTop + relY;
+          const ratio = nextZ / Math.max(0.01, startZoom);
+
+          zoom = nextZ;
+          panX = startPanX + (midX - startMidX);
+          vp.scrollTop = Math.max(0, contentY * ratio - relY);
+          scheduleApply();
+          return;
+        }
+        if (isPanning && e.touches.length === 1 && zoom > 1.02) {
+          const t = e.touches[0];
+          const dx = t.clientX - panStartX;
+          const dy = t.clientY - panStartY;
+          if (Math.abs(dx) > Math.abs(dy) * 0.65) {
+            panX = startPanX + dx;
+            scheduleApply();
+          }
+        }
+      }, { passive: false });
+
+      function endTouch(e) {
+        if (e.touches.length < 2) isPinching = false;
+        if (e.touches.length === 0) {
+          isPanning = false;
+          if (zoom < 1.04) {
+            zoom = 1.0;
+            panX = 0;
+            applyTransform(true);
+          }
+        }
+      }
+      vp.addEventListener('touchend', endTouch, { passive: true });
+      vp.addEventListener('touchcancel', endTouch, { passive: true });
+    })();
   </script>
 </body>
 </html>
